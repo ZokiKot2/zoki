@@ -1,13 +1,43 @@
 import { h, icon, popover, closePopover, segmented, toast } from './ui.js';
 import { items, alive, edit, remove, commit, copyOf, uid, allLists, listOf, dayItems, nextOrder, all } from './store.js';
+import * as push from './push.js';
 import { toStr, toNum, todayNum, hm, parseHm, human } from './dates.js';
 
 const row = (label, ...kids) => h('div', { class: 'row' }, h('span', {}, label), h('div', { class: 'val' }, kids));
 
+// Строка «Уведомление» и подсказка под ней, если нужно разрешение.
+function reminder(get, save, refresh) {
+  const pick = h('select', { class: 'pick', 'aria-label': 'Уведомление', onchange: (e) => { save({ remind: +e.target.value || null }); } },
+    h('option', { value: '' }, 'Нет'), push.REMIND.map(([min, name]) => h('option', { value: String(min) }, `За ${name}`)));
+  pick.value = String(get().remind || '');
+  const note = h('div', { class: 'ask' });
+  const draw = () => {
+    const it = get(), st = push.status(), say = (t) => note.replaceChildren(h('p', { class: 'hint' }, t));
+    note.replaceChildren();
+    if (!it.remind) return;
+    if (st === 'unsupported') say('Уведомления приходят только в приложении, открытом с экрана «Домой».');
+    else if (st === 'denied') say('Уведомления запрещены. Включи их: Настройки айпада → Уведомления → ZOKI.');
+    else if (st === 'off') note.append(h('button', { class: 'btn main', type: 'button', onclick: (e) => allow(e.currentTarget).then(draw) }, 'Разрешить уведомления'));
+    else if (push.signalAt(it) < Date.now()) say('Это время уже прошло, уведомление не придёт.');
+    else if (push.offline) say('Нет связи с сервером. Отправлю, когда она появится.');
+  };
+  const off = push.onStatus(() => { if (note.isConnected) draw(); else off(); });
+  refresh.push(draw);
+  draw();
+  return [row('Уведомление', pick), note];
+}
+export async function allow(btn) {
+  btn.disabled = true;
+  try { if (await push.enable()) toast('Уведомления включены'); else if (push.status() === 'on') toast('Включены, но сервер пока не отвечает'); }
+  catch (e) { console.error(e); toast('Не получилось включить. Закрой приложение и открой снова'); }
+  btn.disabled = false;
+}
+
 export function openEditor(id, anchorEl, { fresh = false } = {}) {
   let it = items.get(id);
   if (!alive(it)) return;
-  const save = (patch) => { edit(id, patch); it = items.get(id); };
+  const save = (patch) => { edit(id, patch); it = items.get(id); refresh.forEach((f) => f()); };
+  const refresh = [];
 
   const title = h('textarea', { class: 'title', rows: '1', placeholder: 'Новая задача', enterkeyhint: 'done', 'aria-label': 'Название' });
   title.value = it.title;
@@ -29,7 +59,7 @@ export function openEditor(id, anchorEl, { fresh = false } = {}) {
       if (b.value) { const e = parseHm(b.value) || 1440; save({ end: e > it.start ? e : Math.min(1440, it.start + 15) }); }
       show();
     });
-    rows.push(row('Время', a, h('em', {}, '–'), b));
+    rows.push(row('Время', a, h('em', {}, '–'), b), ...reminder(() => it, save, refresh));
   }
 
   const chips = h('div', { class: 'chips', role: 'radiogroup', 'aria-label': 'Список' }, allLists().map((l) => h('button', {

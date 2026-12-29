@@ -1,0 +1,19 @@
+name = "zoki-push"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+ORIGIN = "https://zokikot2.github.io"
+VAPID_PUBLIC = "BEc1B7ixg4AHNVSux0FgekH5gjPuquRO1XCTOTs4Dig8etaq3EZreaOzCp8K_g658Q90ebnYfMfTACqJabXjriI"
+
+# Закрытый ключ VAPID_PRIVATE хранится только в Cloudflare (wrangler secret), в коде его нет.
+
+[[durable_objects.bindings]]
+name = "DEVICE"
+class_name = "Device"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Device"]

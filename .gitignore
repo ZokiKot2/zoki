@@ -1,3 +1,6 @@
 __pycache__/
 *.pyc
 zoki-*.json
+.wrangler/
+.dev.vars
+node_modules/

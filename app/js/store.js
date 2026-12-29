@@ -50,7 +50,7 @@ export const listOf = (item) => { const l = lists.get(item.listId); return alive
 export const nextOrder = (arr) => arr.reduce((m, i) => Math.max(m, i.order), 0) + 1;
 
 export function make(fields) {
-  return { title: '', note: '', tags: [], prio: 0, listId: INBOX, done: false, date: null, start: null, end: null, link: null, order: 1, ...fields };
+  return { title: '', note: '', tags: [], prio: 0, listId: INBOX, done: false, date: null, start: null, end: null, remind: null, link: null, order: 1, ...fields };
 }
 export function add(fields) {
   const id = uid();
@@ -133,7 +133,7 @@ export function readBackup(text) {
   const its = d.items.map((i) => ({
     ...base(i), kind: i.kind, title: str(i.title), note: str(i.note), tags: Array.isArray(i.tags) ? i.tags.filter((t) => typeof t === 'string') : [],
     prio: [0, 1, 2, 3].includes(i.prio) ? i.prio : 0, listId: str(i.listId, INBOX), done: !!i.done, doneAt: num(i.doneAt, null),
-    date: /^\d{4}-\d\d-\d\d$/.test(i.date) ? i.date : null, start: num(i.start, null), end: num(i.end, null), srcId: str(i.srcId) || null, link: str(i.link) || null,
+    date: /^\d{4}-\d\d-\d\d$/.test(i.date) ? i.date : null, start: num(i.start, null), end: num(i.end, null), remind: [5, 10, 15, 30, 60, 120].includes(i.remind) ? i.remind : null, srcId: str(i.srcId) || null, link: str(i.link) || null,
   })).filter((i) => i.kind === 'pool' || (i.kind === 'day' && i.date)
     || (i.kind === 'block' && i.date && i.start !== null && i.start >= 0 && i.end > i.start && i.end <= 1440));
   return { lists: ls, items: its };

@@ -4,7 +4,8 @@ import * as store from './store.js';
 import * as cal from './calendar.js';
 import * as panel from './panel.js';
 import * as drag from './drag.js';
-import { openEditor, openSearch } from './editor.js';
+import { openEditor, openSearch, allow } from './editor.js';
+import * as push from './push.js';
 import { prefs, setPref } from './settings.js';
 import { DOW, dow, parts, fromParts, todayNum, toStr, toNum } from './dates.js';
 
@@ -99,10 +100,31 @@ function restore() {
   });
   input.click();
 }
+function pushRow() {
+  const val = h('div', { class: 'val' });
+  const btn = (text, fn) => h('button', { class: 'small', type: 'button', onclick: fn }, text);
+  const draw = () => {
+    const st = push.status();
+    val.replaceChildren(...{
+      unsupported: ['только с экрана «Домой»'],
+      denied: ['запрещены в настройках айпада'],
+      off: [btn('Включить', (e) => allow(e.currentTarget).then(draw))],
+      on: [push.offline ? 'нет связи' : 'включены', btn('Проверить', async (e) => {
+        const b = e.currentTarget;
+        b.disabled = true;
+        toast(await push.test() ? 'Сейчас придёт пробное уведомление' : 'Не получилось. Проверь интернет и попробуй ещё раз');
+        b.disabled = false;
+      })],
+    }[st]);
+  };
+  draw();
+  const off = push.onStatus(() => { if (val.isConnected) draw(); else off(); });
+  return h('div', { class: 'row' }, h('span', {}, 'Уведомления'), val);
+}
 async function settings() {
   const last = prefs.lastBackup ? new Date(prefs.lastBackup).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) : 'ещё не было';
   const version = h('small', {}, '');
-  popover(null, h('div', { class: 'form' }, h('h3', {}, 'Настройки'),
+  popover(null, h('div', { class: 'form' }, h('h3', {}, 'Настройки'), pushRow(),
     h('p', { class: 'hint' }, 'Задачи хранятся только на этом устройстве. Если удалить приложение с экрана «Домой», они удалятся вместе с ним, поэтому иногда сохраняй копию.'),
     h('div', { class: 'row' }, h('span', {}, 'Последняя копия'), h('div', { class: 'val' }, last)),
     h('div', { class: 'row2' }, h('button', { class: 'btn main', type: 'button', onclick: backup }, 'Сохранить копию'), h('button', { class: 'btn', type: 'button', onclick: restore }, 'Восстановить')),
@@ -195,6 +217,7 @@ async function start() {
   panel.render(false);
   const refresh = () => { cal.render(); panel.render(); };
   store.onChange(refresh);
+  store.onChange(push.later);
   document.addEventListener('zoki:view', refresh);
   store.onSaveError(() => toast('Не удалось сохранить. Сделай копию в настройках', '', null, 9000));
 
@@ -213,6 +236,11 @@ async function start() {
   const WEEK = 7 * 864e5, since = Math.max(prefs.lastBackup, prefs.lastNag || 0, prefs.firstRun || 0);
   if (!prefs.firstRun) setPref({ firstRun: Date.now() });
   else if (Date.now() - since > WEEK) { setPref({ lastNag: Date.now() }); setTimeout(() => toast('Копия задач давно не сохранялась', 'Сохранить', backup, 12000), 1500); }
-  serviceWorker().catch(console.error);
+  const open = (id) => { const i = store.items.get(id); closePopover(); if (store.alive(i)) jump(i); };
+  navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.open) open(e.data.open); });
+  const asked = /^#task=([\w-]+)$/.exec(location.hash)?.[1];
+  if (asked) { history.replaceState(null, '', location.pathname + location.search); setTimeout(() => open(asked), 100); }
+  push.init();
+  serviceWorker().then(() => push.sync()).catch(console.error);
 }
 start();

@@ -7,11 +7,13 @@ files = sorted(p for p in app.rglob("*") if p.is_file() and p.name != "sw.js" an
 digest = hashlib.sha256()
 for p in files:
     digest.update(p.relative_to(app).as_posix().encode() + b"\0" + p.read_bytes())
+sw = app / "sw.js"
+text = sw.read_text("utf-8")
+# В отпечаток входит и сам sw.js, но без строк, которые мы сюда же и вписываем.
+digest.update(re.sub(r"const (VERSION|FILES) = .*?;", "", text, flags=re.S).encode())
 version = f"{datetime.date.today():%Y.%m.%d}-{digest.hexdigest()[:6]}"
 urls = ["./"] + [p.relative_to(app).as_posix() for p in files if p.name != "index.html"]
 
-sw = app / "sw.js"
-text = sw.read_text("utf-8")
 old = re.search(r"const VERSION = '([^']*)'", text).group(1)
 if old.split("-")[-1] == digest.hexdigest()[:6]:
     print("Изменений нет, версия", old)
