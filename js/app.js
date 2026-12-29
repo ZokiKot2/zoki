@@ -6,6 +6,8 @@ import * as panel from './panel.js';
 import * as drag from './drag.js';
 import { openEditor, openSearch, allow } from './editor.js';
 import * as push from './push.js';
+import * as notes from './notes.js';
+import { openJournal } from './journal.js';
 import { prefs, setPref } from './settings.js';
 import { DOW, dow, parts, fromParts, todayNum, toStr, toNum } from './dates.js';
 
@@ -73,8 +75,8 @@ function monthPicker(btn) {
 }
 
 /* ── данные ── */
-async function backup() {
-  const name = `zoki-${toStr(todayNum())}.json`, file = new File([store.exportData()], name, { type: 'application/json' });
+async function backup(ready) {
+  const name = `zoki-${toStr(todayNum())}.json`, file = new File([await ready], name, { type: 'application/json' });
   try {
     if (navigator.maxTouchPoints > 1 && navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
     else {
@@ -94,7 +96,7 @@ function restore() {
     let data;
     try { data = store.readBackup(await f.text()); } catch { return toast('Это не резервная копия ZOKI'); }
     const n = data.items.filter((i) => !i.deletedAt).length;
-    confirmBox('Заменить все задачи?', `Задач в копии: ${n}. Всё, что сейчас в приложении, будет заменено.`, 'Заменить', async () => {
+    confirmBox('Заменить все задачи?', `Задач в копии: ${n}${data.notes ? `, заметок: ${data.notes.filter((x) => x.filled).length}` : ''}. Всё, что сейчас в приложении, будет заменено.`, 'Заменить', async () => {
       try { await store.restore(data); toast('Копия восстановлена'); } catch { toast('Не получилось восстановить копию'); }
     });
   });
@@ -122,12 +124,15 @@ function pushRow() {
   return h('div', { class: 'row' }, h('span', {}, 'Уведомления'), val);
 }
 async function settings() {
+  // Копию готовим заранее: айпад даёт «Поделиться» только сразу после нажатия.
+  const ready = store.exportData();
+  ready.catch(() => {});
   const last = prefs.lastBackup ? new Date(prefs.lastBackup).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) : 'ещё не было';
   const version = h('small', {}, '');
   popover(null, h('div', { class: 'form' }, h('h3', {}, 'Настройки'), pushRow(),
-    h('p', { class: 'hint' }, 'Задачи хранятся только на этом устройстве. Если удалить приложение с экрана «Домой», они удалятся вместе с ним, поэтому иногда сохраняй копию.'),
+    h('p', { class: 'hint' }, 'Задачи и мысли хранятся только на этом устройстве. Если удалить приложение с экрана «Домой», они удалятся вместе с ним, поэтому иногда сохраняй копию.'),
     h('div', { class: 'row' }, h('span', {}, 'Последняя копия'), h('div', { class: 'val' }, last)),
-    h('div', { class: 'row2' }, h('button', { class: 'btn main', type: 'button', onclick: backup }, 'Сохранить копию'), h('button', { class: 'btn', type: 'button', onclick: restore }, 'Восстановить')),
+    h('div', { class: 'row2' }, h('button', { class: 'btn main', type: 'button', onclick: () => backup(ready).catch(() => toast('Не получилось подготовить копию')) }, 'Сохранить копию'), h('button', { class: 'btn', type: 'button', onclick: restore }, 'Восстановить')),
     version), { center: true, width: 380, label: 'Настройки' });
   const keys = 'caches' in window ? await caches.keys() : [];
   version.textContent = keys.length ? `Версия ${keys.sort().at(-1).replace('zoki-', '')}. Работает без интернета` : 'Тестовый режим: без интернета не откроется';
@@ -141,7 +146,9 @@ function createBlock(num, start, end) {
 }
 function onClick(e) {
   if (drag.justDragged()) { e.preventDefault(); e.stopPropagation(); return; }
-  const t = e.target, item = t.closest('[data-id]');
+  const t = e.target, nb = t.closest('.nb');
+  if (nb) return openJournal(+nb.parentNode.dataset.num, nb);
+  const item = t.closest('[data-id]');
   if (item) {
     if (t.closest('.check')) return check(item);
     return openEditor(item.dataset.id, item);
@@ -188,7 +195,7 @@ async function serviceWorker() {
   if (reg.waiting && had) offer(reg.waiting);
   reg.addEventListener('updatefound', () => { const w = reg.installing; w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w); }); });
   let reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloading) { reloading = true; store.saved().then(() => location.reload()); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloading) { reloading = true; Promise.all([store.saved(), notes.saved()]).then(() => location.reload()); } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
 }
 
@@ -218,6 +225,8 @@ async function start() {
   const refresh = () => { cal.render(); panel.render(); };
   store.onChange(refresh);
   store.onChange(push.later);
+  notes.onChange(cal.markNotes);
+  notes.onSaveError(() => toast('Не удалось сохранить заметку. Скопируй текст и открой приложение заново', '', null, 9000));
   document.addEventListener('zoki:view', refresh);
   store.onSaveError(() => toast('Не удалось сохранить. Сделай копию в настройках', '', null, 9000));
 
@@ -235,7 +244,7 @@ async function start() {
   // Задачи есть только на этом устройстве, поэтому раз в неделю напоминаем про копию.
   const WEEK = 7 * 864e5, since = Math.max(prefs.lastBackup, prefs.lastNag || 0, prefs.firstRun || 0);
   if (!prefs.firstRun) setPref({ firstRun: Date.now() });
-  else if (Date.now() - since > WEEK) { setPref({ lastNag: Date.now() }); setTimeout(() => toast('Копия задач давно не сохранялась', 'Сохранить', backup, 12000), 1500); }
+  else if (Date.now() - since > WEEK) { setPref({ lastNag: Date.now() }); setTimeout(() => toast('Копия задач давно не сохранялась', 'Открыть', settings, 12000), 1500); }
   const open = (id) => { const i = store.items.get(id); closePopover(); if (store.alive(i)) jump(i); };
   navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.open) open(e.data.open); });
   const asked = /^#task=([\w-]+)$/.exec(location.hash)?.[1];
