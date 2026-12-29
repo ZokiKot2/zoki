@@ -13,7 +13,7 @@ let scroller, canvas, head, body, daysHead, daysBody, axis, nowTag, pill;
 const cols = new Map();
 export const view = { hold: false, hideId: null, onMonth: () => {} };
 
-export function mount() {
+export function mount({ onpinch }) {
   daysHead = h('div', { class: 'days' });
   daysBody = h('div', { class: 'days' });
   nowTag = h('span', { class: 'now-tag' });
@@ -31,7 +31,8 @@ export function mount() {
     queued = true;
     requestAnimationFrame(() => { queued = false; sync(); });
   }, { passive: true });
-  setHour(prefs.hour); setAllday(prefs.allday);
+  setHour(inRange(prefs.hour)); setAllday(prefs.allday);
+  pinchable(onpinch);
   setInterval(tick, 20000);
   return scroller;
 }
@@ -49,11 +50,62 @@ export function setColW(w, count, firstFloat) {
 export const firstFloat = () => base + scroller.scrollLeft / colW;
 export const first = () => Math.round(firstFloat());
 export const snapping = (on) => scroller.classList.toggle('free', !on);
-export function setHour(px) {
-  const keep = scroller.scrollTop / (prefs.hour || px);
-  setPref({ hour: px });
+// Высота часа. Если передать точку экрана и время, это время останется под этой точкой.
+function setHour(px, y, min) {
+  prefs.hour = px;
   scroller.style.setProperty('--hour', `${px}px`);
-  scroller.scrollTop = keep * px;
+  if (y == null) return;
+  for (const c of cols.values()) for (const el of c.col.querySelectorAll('.block')) markTiny(el, +el.style.getPropertyValue('--l'));
+  scroller.scrollTop = scroller.getBoundingClientRect().top + head.offsetHeight + (min / 60) * px - y;
+}
+
+/* ── масштаб двумя пальцами ── */
+const MIN_HOUR = 32, MAX_HOUR = 160;
+const inRange = (px) => Math.max(MIN_HOUR, Math.min(MAX_HOUR, px));
+const soft = (px) => inRange(px) + (px - inRange(px)) * 0.22; // за пределом масштаб тянется туго и потом пружинит назад
+let pinch = null, stopSettle = null;
+function pinchable(onstart) {
+  const read = (e) => {
+    const [a, b] = e.touches, floor = head.getBoundingClientRect().bottom;
+    return { d: Math.max(20, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), y: Math.max(floor, (a.clientY + b.clientY) / 2) };
+  };
+  scroller.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 2 || !scroller.contains(e.touches[0].target) || !onstart()) return;
+    if (e.cancelable) e.preventDefault();
+    stopGlide?.(); stopSettle?.();
+    const { d, y } = read(e);
+    pinch = { d, y, hour: prefs.hour, min: minuteAt(y) };
+    view.hold = true;
+    scroller.classList.add('zooming'); // заодно останавливает обычную прокрутку, если она уже началась
+  }, { passive: false });
+  scroller.addEventListener('touchmove', (e) => {
+    if (!pinch) return;
+    if (e.cancelable) e.preventDefault();
+    if (e.touches.length < 2) return;
+    const { d, y } = read(e);
+    pinch.y = y;
+    setHour(soft((pinch.hour * d) / pinch.d), y, pinch.min);
+  }, { passive: false });
+  const end = (e) => {
+    if (!pinch || e.touches.length > 1) return;
+    const { y, min } = pinch, from = prefs.hour, to = Math.round(inRange(from));
+    pinch = null;
+    const done = () => { stopSettle = null; view.hold = false; scroller.classList.remove('zooming'); setPref({ hour: to }); };
+    const stop = tween(Math.abs(to - from) < 1 ? 1 : 360, (p) => setHour(from + (to - from) * p, y, min), done);
+    if (scroller.classList.contains('zooming')) stopSettle = () => { stop(); done(); };
+  };
+  scroller.addEventListener('touchend', end);
+  scroller.addEventListener('touchcancel', end);
+  // то же на компьютере: щипок по тачпаду или Ctrl + колесо
+  scroller.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const y = Math.max(head.getBoundingClientRect().bottom, e.clientY), px = inRange(prefs.hour * Math.exp(-e.deltaY / 300));
+    scroller.classList.add('zooming');
+    setHour(px, y, minuteAt(y));
+    setPref({ hour: px });
+    requestAnimationFrame(() => scroller.classList.remove('zooming'));
+  }, { passive: false });
 }
 export function setAllday(px) {
   const v = Math.round(Math.max(64, Math.min(px, innerHeight * 0.5)));
@@ -146,10 +198,11 @@ export function renderDay(num, animate = true) {
     },
   });
 }
+const markTiny = (el, hours) => el.classList.toggle('tiny', hours * prefs.hour < 38);
 export function setTime(el, start, end) {
   el.style.setProperty('--s', start / 60);
   el.style.setProperty('--l', (end - start) / 60);
-  el.classList.toggle('tiny', ((end - start) / 60) * prefs.hour < 38);
+  markTiny(el, (end - start) / 60);
   const t = el.querySelector('.time');
   if (t) t.textContent = `${hm(start)} – ${hm(end)}`;
 }

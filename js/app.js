@@ -62,8 +62,7 @@ function monthPicker(btn) {
 }
 function viewPicker(btn) {
   popover(btn.getBoundingClientRect(), h('div', { class: 'form' },
-    h('label', {}, 'Дней на экране'), segmented([1, 3, 4, 5, 7].map((n) => [n, String(n)]), prefs.days, (days) => { setPref({ days }); layout(); if (days === 7) setTimeout(() => { const f = cal.first(); cal.goTo(f - dow(f)); }, 560); }, 'Дней на экране'),
-    h('label', {}, 'Высота часа'), segmented([[42, 'Плотно'], [56, 'Обычно'], [80, 'Крупно']], prefs.hour, (px) => { cal.setHour(px); cal.render(false); }, 'Высота часа')), { width: 290, label: 'Вид' });
+    h('label', {}, 'Дней на экране'), segmented([1, 3, 4, 5, 7].map((n) => [n, String(n)]), prefs.days, (days) => { setPref({ days }); layout(); if (days === 7) setTimeout(() => { const f = cal.first(); cal.goTo(f - dow(f)); }, 560); }, 'Дней на экране')), { width: 290, label: 'Вид' });
 }
 
 /* ── данные ── */
@@ -179,7 +178,7 @@ async function start() {
     h('span', { class: 'gap' }), iconBtn('gear', 'Настройки', settings)));
   app = h('div', { id: 'app' }, rail,
     h('main', {}, h('div', { class: 'topbar' }, iconBtn('rail', 'Показать или скрыть меню', () => flip('rail')), monthBtn, h('span', { class: 'gap' }),
-      h('button', { class: 'pill', type: 'button', onclick: () => cal.goToday() }, 'Сегодня'), iconBtn('days', 'Вид', (e) => viewPicker(e.currentTarget))), cal.mount()),
+      h('button', { class: 'pill', type: 'button', onclick: () => cal.goToday() }, 'Сегодня'), iconBtn('days', 'Вид', (e) => viewPicker(e.currentTarget))), cal.mount({ onpinch: drag.yieldToPinch })),
     panel.mount({ onclose: () => flip('panel') }));
   document.body.append(app);
   let shown = '';
@@ -197,6 +196,7 @@ async function start() {
   drag.onCreate(createBlock);
   app.addEventListener('click', onClick);
   app.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-id]')) { e.preventDefault(); openEditor(e.target.dataset.id, e.target); } });
+  document.addEventListener('gesturestart', (e) => e.preventDefault()); // без увеличения самой страницы
   let w = innerWidth;
   addEventListener('resize', () => { if (innerWidth !== w) { w = innerWidth; closePopover(); layout(false); } });
   // Safari сдвигает страницу под клавиатуру и иногда забывает вернуть.
