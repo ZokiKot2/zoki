@@ -20,5 +20,6 @@ export function updateItem(el, item) {
   c.className = `check ${PRIO[item.prio]}`;
   c.setAttribute('aria-checked', String(item.done));
   c.setAttribute('aria-label', `Выполнено: ${title}`);
+  el.classList.toggle('bell', !!item.remind && !item.done);
   if (item.kind === 'block') el.querySelector('.time').textContent = `${hm(item.start)} – ${hm(item.end)}`;
 }

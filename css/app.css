@@ -105,7 +105,7 @@ main{flex:1;min-width:0;display:flex;flex-direction:column;padding-top:var(--st)
 @container (max-width:86px){.block>.check{width:11px;height:11px;border-radius:3.5px;margin-right:-3px}.block .time{display:none}.check::after{left:2px;top:-.5px}}
 .grip{position:absolute;left:calc(50% - 26px);width:52px;height:16px;touch-action:none;cursor:ns-resize;z-index:2}
 .grip.top{top:-8px}.grip.bottom{bottom:-7px}
-.grip.bottom::after{content:"";position:absolute;left:17px;bottom:9px;width:18px;height:3px;border-radius:2px;background:var(--c);opacity:.7}
+.grip.bottom::after{content:"";position:absolute;left:17px;bottom:7.5px;width:18px;height:3px;border-radius:2px;background:var(--c);opacity:.7}
 .tiny .grip.top{display:none}
 .tiny .grip.bottom{bottom:-11px}
 .tiny .grip.bottom::after{bottom:11px}
@@ -178,6 +178,13 @@ main{flex:1;min-width:0;display:flex;flex-direction:column;padding-top:var(--st)
 .pick{height:34px;min-width:76px;padding:0 10px;border-radius:10px;background:var(--s3);font-size:16px;font-variant-numeric:tabular-nums;-webkit-appearance:none;appearance:none}
 .pick[type=time]{width:88px}.pick[type=date]{width:172px}
 .pick::-webkit-calendar-picker-indicator{filter:none;opacity:.6}
+.ask:empty{display:none}
+.ask .btn{width:100%}
+select.pick{padding-right:26px;background:var(--s3) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='14' fill='none' stroke='%23a3a3aa' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 5 3-3 3 3M2 9l3 3 3-3'/%3E%3C/svg%3E") no-repeat right 9px center}
+select option{background:#28282c;color:#f4f4f5}
+.small{height:34px;padding:0 14px;border-radius:17px;background:var(--acc);color:#1c0f00;font-weight:600}
+.small:disabled,.btn:disabled{opacity:.5}
+.bell .time::after{content:"";display:inline-block;width:10px;height:10px;margin-left:5px;vertical-align:-1px;background:currentColor;-webkit-mask:var(--bell) center/contain no-repeat;mask:var(--bell) center/contain no-repeat;--bell:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2a7 7 0 0 0-7 7v4l-2 4h18l-2-4V9a7 7 0 0 0-7-7zM9 19a3 3 0 0 0 6 0z'/%3E%3C/svg%3E")}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips button{display:flex;align-items:center;gap:7px;height:32px;padding:0 12px;border-radius:16px;background:var(--s3);font-size:13px;max-width:100%;transition:background .25s,box-shadow .25s,scale .4s var(--spring)}
 .chips button:active{scale:.94}
