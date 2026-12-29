@@ -13,7 +13,7 @@ let scroller, canvas, head, body, daysHead, daysBody, axis, nowTag, pill;
 const cols = new Map();
 export const view = { hold: false, hideId: null, onMonth: () => {} };
 
-export function mount({ onpinch }) {
+export function mount(gestures) {
   daysHead = h('div', { class: 'days' });
   daysBody = h('div', { class: 'days' });
   nowTag = h('span', { class: 'now-tag' });
@@ -31,8 +31,8 @@ export function mount({ onpinch }) {
     queued = true;
     requestAnimationFrame(() => { queued = false; sync(); });
   }, { passive: true });
-  setHour(inRange(prefs.hour)); setAllday(prefs.allday);
-  pinchable(onpinch);
+  setHour(bound(prefs.hour, MIN_HOUR, MAX_HOUR)); setAllday(prefs.allday);
+  pinchable(gestures);
   setInterval(tick, 20000);
   return scroller;
 }
@@ -59,22 +59,52 @@ function setHour(px, y, min) {
   scroller.scrollTop = scroller.getBoundingClientRect().top + head.offsetHeight + (min / 60) * px - y;
 }
 
-/* ── масштаб двумя пальцами ── */
-const MIN_HOUR = 32, MAX_HOUR = 160;
-const inRange = (px) => Math.max(MIN_HOUR, Math.min(MAX_HOUR, px));
-const soft = (px) => inRange(px) + (px - inRange(px)) * 0.22; // за пределом масштаб тянется туго и потом пружинит назад
+/* ── масштаб двумя пальцами: по сетке меняется высота часа, по дням сверху — количество дней ── */
+const MIN_HOUR = 32, MAX_HOUR = 160, MAX_DAYS = 7;
+const bound = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const soft = (v, lo, hi) => bound(v, lo, hi) + (v - bound(v, lo, hi)) * 0.22; // за пределом тянется туго и потом пружинит назад
 let pinch = null, stopSettle = null;
-function pinchable(onstart) {
+
+const hourPinch = {
+  start: ({ y }) => ({ hour: prefs.hour, min: minuteAt(y) }),
+  move(s, k, { y }) { s.y = y; setHour(soft(s.hour * k, MIN_HOUR, MAX_HOUR), y, s.min); },
+  end(s) {
+    const { y = 0, min } = s, from = prefs.hour, to = Math.round(bound(from, MIN_HOUR, MAX_HOUR));
+    const done = () => { stopSettle = null; release(); setPref({ hour: to }); };
+    if (s.y == null) return done();
+    const stop = tween(Math.abs(to - from) < 1 ? 1 : 360, (p) => setHour(from + (to - from) * p, y, min), done);
+    if (scroller.classList.contains('zooming')) stopSettle = () => { stop(); done(); };
+  },
+};
+const dayPinch = {
+  start: ({ x }) => {
+    const width = scroller.clientWidth - AXIS;
+    return { w: colW, width, max: effectiveDays(width + AXIS, MAX_DAYS), day: firstFloat() + x / colW, x };
+  },
+  move(s, k, { x }) {
+    const w = soft(s.w * k, s.width / s.max, s.width);
+    s.x = x;
+    setColW(w, Math.ceil(s.width / w) + 1, s.day - x / w); // день под пальцами остаётся под пальцами
+  },
+  end(s, ondays) {
+    const n = bound(Math.round(s.width / colW), 1, s.max);
+    release();
+    ondays(n, Math.round(s.day - s.x / (s.width / n)), colW);
+  },
+};
+function release() { view.hold = false; scroller.classList.remove('zooming'); }
+
+function pinchable({ onpinch, ondays }) {
   const read = (e) => {
-    const [a, b] = e.touches, floor = head.getBoundingClientRect().bottom;
-    return { d: Math.max(20, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), y: Math.max(floor, (a.clientY + b.clientY) / 2) };
+    const [a, b] = e.touches, r = scroller.getBoundingClientRect(), floor = head.getBoundingClientRect().bottom, y = (a.clientY + b.clientY) / 2;
+    return { d: Math.max(20, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), y: Math.max(floor, y), x: Math.max(0, (a.clientX + b.clientX) / 2 - r.left - AXIS), above: y < floor };
   };
   scroller.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 2 || !scroller.contains(e.touches[0].target) || !onstart()) return;
+    if (e.touches.length !== 2 || !scroller.contains(e.touches[0].target) || !onpinch()) return;
     if (e.cancelable) e.preventDefault();
     stopGlide?.(); stopSettle?.();
-    const { d, y } = read(e);
-    pinch = { d, y, hour: prefs.hour, min: minuteAt(y) };
+    const at = read(e), kind = at.above ? dayPinch : hourPinch;
+    pinch = { kind, d: at.d, s: kind.start(at) };
     view.hold = true;
     scroller.classList.add('zooming'); // заодно останавливает обычную прокрутку, если она уже началась
   }, { passive: false });
@@ -82,27 +112,35 @@ function pinchable(onstart) {
     if (!pinch) return;
     if (e.cancelable) e.preventDefault();
     if (e.touches.length < 2) return;
-    const { d, y } = read(e);
-    pinch.y = y;
-    setHour(soft((pinch.hour * d) / pinch.d), y, pinch.min);
+    const at = read(e);
+    pinch.kind.move(pinch.s, at.d / pinch.d, at);
   }, { passive: false });
   const end = (e) => {
     if (!pinch || e.touches.length > 1) return;
-    const { y, min } = pinch, from = prefs.hour, to = Math.round(inRange(from));
+    const { kind, s } = pinch;
     pinch = null;
-    const done = () => { stopSettle = null; view.hold = false; scroller.classList.remove('zooming'); setPref({ hour: to }); };
-    const stop = tween(Math.abs(to - from) < 1 ? 1 : 360, (p) => setHour(from + (to - from) * p, y, min), done);
-    if (scroller.classList.contains('zooming')) stopSettle = () => { stop(); done(); };
+    kind.end(s, ondays);
   };
   scroller.addEventListener('touchend', end);
   scroller.addEventListener('touchcancel', end);
   // то же на компьютере: щипок по тачпаду или Ctrl + колесо
+  let turn = 0;
   scroller.addEventListener('wheel', (e) => {
     if (!e.ctrlKey) return;
     e.preventDefault();
-    const y = Math.max(head.getBoundingClientRect().bottom, e.clientY), px = inRange(prefs.hour * Math.exp(-e.deltaY / 300));
+    const floor = head.getBoundingClientRect().bottom;
+    if (e.clientY < floor) {
+      turn += e.deltaY;
+      if (Math.abs(turn) < 60) return;
+      const width = scroller.clientWidth - AXIS, was = Math.round(width / colW), n = bound(was + Math.sign(turn), 1, effectiveDays(width + AXIS, MAX_DAYS));
+      turn = 0;
+      const x = Math.max(0, e.clientX - scroller.getBoundingClientRect().left - AXIS);
+      if (n !== was) ondays(n, Math.round(firstFloat() + x / colW - x / (width / n)), colW);
+      return;
+    }
+    const px = bound(prefs.hour * Math.exp(-e.deltaY / 300), MIN_HOUR, MAX_HOUR);
     scroller.classList.add('zooming');
-    setHour(px, y, minuteAt(y));
+    setHour(px, e.clientY, minuteAt(e.clientY));
     setPref({ hour: px });
     requestAnimationFrame(() => scroller.classList.remove('zooming'));
   }, { passive: false });
