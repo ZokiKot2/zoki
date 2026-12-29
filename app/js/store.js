@@ -1,4 +1,5 @@
 import * as db from './db.js';
+import * as notes from './notes.js';
 
 // items.kind: 'pool'  — постоянная задача в правой панели
 //             'day'   — задача дня (верхняя строка календаря)
@@ -113,6 +114,7 @@ function seed() {
 
 export async function init() {
   const data = await db.loadAll();
+  await notes.init();
   for (const l of data.lists) lists.set(l.id, l);
   for (const i of data.items) items.set(i.id, i);
   if (!lists.has(INBOX)) seed();
@@ -120,7 +122,7 @@ export async function init() {
   if (empty.length) commit(empty.map((i) => ({ id: i.id, patch: { deletedAt: Date.now() } })));
 }
 
-export const exportData = () => JSON.stringify({ app: 'zoki', version: 1, exportedAt: new Date().toISOString(), lists: [...lists.values()], items: [...items.values()] });
+export const exportData = async () => JSON.stringify({ app: 'zoki', version: 2, exportedAt: new Date().toISOString(), lists: [...lists.values()], items: [...items.values()], notes: await notes.everything() });
 
 export function readBackup(text) {
   const d = JSON.parse(text);
@@ -136,11 +138,12 @@ export function readBackup(text) {
     date: /^\d{4}-\d\d-\d\d$/.test(i.date) ? i.date : null, start: num(i.start, null), end: num(i.end, null), remind: [5, 10, 15, 30, 60, 120].includes(i.remind) ? i.remind : null, srcId: str(i.srcId) || null, link: str(i.link) || null,
   })).filter((i) => i.kind === 'pool' || (i.kind === 'day' && i.date)
     || (i.kind === 'block' && i.date && i.start !== null && i.start >= 0 && i.end > i.start && i.end <= 1440));
-  return { lists: ls, items: its };
+  return { lists: ls, items: its, notes: Array.isArray(d.notes) ? notes.check(d.notes) : null };
 }
-export async function restore({ lists: ls, items: its }) {
+export async function restore({ lists: ls, items: its, notes: ns }) {
   await saved();
   await db.write([...ls.map((record) => ({ store: 'lists', record })), ...its.map((record) => ({ store: 'items', record }))], { wipe: true });
+  if (ns) await notes.replaceAll(ns); // в старых копиях заметок не было — тогда нынешние остаются
   lists.clear(); items.clear();
   ls.forEach((l) => lists.set(l.id, l)); its.forEach((i) => items.set(i.id, i));
   listeners.forEach((f) => f());

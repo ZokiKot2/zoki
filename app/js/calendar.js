@@ -2,6 +2,7 @@ import { h, icon } from './ui.js';
 import { reconcile, anim, tween, SPRING } from './motion.js';
 import { DOW, MONTHS, dow, parts, toStr, todayNum, nowMin, weekNo, hm } from './dates.js';
 import { dayItems, blocks } from './store.js';
+import * as notes from './notes.js';
 import { createItem, updateItem } from './items.js';
 import { prefs, setPref } from './settings.js';
 
@@ -208,14 +209,21 @@ function makeCol(num) {
   const st = { '--i': num - base }, wd = dow(num);
   const list = h('div', { class: 'list' });
   const all = h('div', { class: 'all', style: st, data: { day: num } }, list, h('button', { class: 'add', type: 'button', 'aria-label': `Добавить задачу, ${DOW[wd]} ${parts(num).d}` }, icon('plus', 14)));
-  const top = h('div', { class: 'dh', style: st }, h('span', {}, DOW[wd]), h('b', {}, String(parts(num).d)));
+  const top = h('div', { class: 'dh', style: st, data: { num } }, h('span', {}, DOW[wd]), h('b', {}, String(parts(num).d)), h('button', { class: 'nb', type: 'button' }, icon('note', 19)));
   const col = h('div', { class: 'col', style: st, data: { day: num } });
   for (const el of [all, top, col]) { el.classList.toggle('weekend', wd > 4); el.classList.toggle('today', num === today); el.classList.toggle('past', num < today); }
   if (num === today) col.append(h('i', { class: 'now' }));
   daysHead.append(top, all); daysBody.append(col);
   requestAnimationFrame(placeNow);
-  return { list, all, col, remove() { top.remove(); all.remove(); col.remove(); } };
+  markNote(num, top);
+  return { list, all, col, top, remove() { top.remove(); all.remove(); col.remove(); } };
 }
+function markNote(num, top) {
+  const b = top.querySelector('.nb'), full = notes.has(toStr(num));
+  b.classList.toggle('full', full);
+  b.setAttribute('aria-label', `Мысли, ${DOW[dow(num)]} ${parts(num).d}${full ? ', есть запись' : ''}`);
+}
+export const markNotes = () => { for (const [n, c] of cols) markNote(n, c.top); };
 export const column = (num) => cols.get(num);
 
 export function renderDay(num, animate = true) {
