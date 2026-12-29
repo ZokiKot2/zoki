@@ -35,6 +35,8 @@ main{flex:1;min-width:0;display:flex;flex-direction:column;padding-top:var(--st)
 /* календарь */
 .scroller{flex:1;min-height:0;overflow:auto;position:relative;overscroll-behavior:none;scroll-snap-type:x mandatory;scroll-padding-left:50px;scrollbar-width:none;--axis:50px;--col-w:160px}
 .scroller.free{scroll-snap-type:none}
+.scroller.zooming{overflow:hidden;scroll-snap-type:none}
+.zooming .block,.zooming .axis-pill{transition:none}
 .scroller::-webkit-scrollbar,.all::-webkit-scrollbar,.groups::-webkit-scrollbar{display:none}
 .canvas{position:relative;width:calc(var(--axis) + var(--count) * var(--col-w));min-width:100%}
 .snaps{position:absolute;inset:0;pointer-events:none;visibility:hidden}

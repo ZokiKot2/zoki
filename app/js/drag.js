@@ -33,7 +33,8 @@ export function init() {
 }
 
 function down(e) {
-  if (P) { if (!P.active) drop(); return; } // второй палец — это жест, а не перетаскивание
+  if (!e.isPrimary) { if (P && !P.active) drop(); return; } // второй палец — это щипок, а не перетаскивание
+  if (P) { if (!P.active) drop(); return; }
   if (e.button !== 0 || popoverOpen()) return;
   const t = e.target, grip = t.closest('[data-handle]'), item = t.closest('[data-id]'), pen = e.pointerType !== 'touch';
   let s;
@@ -46,6 +47,8 @@ function down(e) {
   P = { ...s, pid: e.pointerId, type: e.pointerType, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, id: s.el?.dataset.id };
   if (!P.direct) P.timer = setTimeout(begin, HOLD);
 }
+// Два пальца на экране: забываем начатое касание. Если задачу уже тащат, щипок не начинаем.
+export function yieldToPinch() { if (P?.active) return false; drop(); return true; }
 function drop() { clearTimeout(P?.timer); P = null; }
 
 function move(e) {
