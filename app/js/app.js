@@ -1,0 +1,212 @@
+import { h, icon, iconBtn, popover, closePopover, segmented, toast, confirmBox } from './ui.js';
+import { tween, anim, reveal, SPRING } from './motion.js';
+import * as store from './store.js';
+import * as cal from './calendar.js';
+import * as panel from './panel.js';
+import * as drag from './drag.js';
+import { openEditor, openSearch } from './editor.js';
+import { prefs, setPref } from './settings.js';
+import { DOW, dow, parts, fromParts, todayNum, toStr, toNum } from './dates.js';
+
+const $ = (s) => document.querySelector(s);
+const RAIL = 56, PANEL = 286;
+let app, monthBtn, stopTween = null, now = null;
+
+/* ── раскладка: панели и число дней меняются одним плавным движением ── */
+const goal = () => {
+  const rail = prefs.rail ? 1 : 0, pan = prefs.panel ? 1 : 0;
+  const width = app.clientWidth - RAIL * rail - PANEL * pan;
+  const n = cal.effectiveDays(width, prefs.days);
+  return { rail, pan, n, w: (width - cal.AXIS) / n };
+};
+function paint(s, first) {
+  app.style.setProperty('--rail-p', s.rail);
+  app.style.setProperty('--panel-p', s.pan);
+  cal.setColW(s.w, Math.max(s.n, Math.ceil((app.clientWidth - cal.AXIS) / s.w)), first);
+}
+function layout(animate = true) {
+  const to = goal(), from = now;
+  stopTween?.();
+  const first = cal.first();
+  const settle = () => { stopTween = null; now = to; paint(to, first); cal.setColW(to.w, to.n, first); cal.snapping(true); };
+  $('.rail').inert = !prefs.rail; $('.panel').inert = !prefs.panel;
+  $('#t-panel').setAttribute('aria-pressed', String(prefs.panel));
+  if (!animate || !from) return settle();
+  cal.snapping(false);
+  const f0 = cal.firstFloat();
+  stopTween = tween(520, (p) => {
+    const mix = (k) => from[k] + (to[k] - from[k]) * p;
+    now = { rail: mix('rail'), pan: mix('pan'), w: mix('w'), n: Math.max(from.n, to.n) };
+    paint(now, f0 + (first - f0) * p);
+  }, settle);
+}
+const flip = (key) => { setPref({ [key]: !prefs[key] }); layout(); };
+
+/* ── окна верхней панели ── */
+function monthPicker(btn) {
+  let { y, m } = parts(cal.first() + 1);
+  const grid = h('div', { class: 'mg' }), name = h('b');
+  const draw = (dir = 0) => {
+    name.textContent = cal.monthName({ y, m });
+    const one = fromParts(y, m, 1), start = one - dow(one), t = todayNum();
+    grid.replaceChildren(...DOW.map((d) => h('span', {}, d)), ...Array.from({ length: 42 }, (_, i) => {
+      const n = start + i, p = parts(n), some = store.dayItems(toStr(n)).length + store.blocks(toStr(n)).length;
+      return h('button', { type: 'button', class: [p.m !== m && 'out', n === t && 'today', cal.isVisible(n) && 'vis', some && 'has'].filter(Boolean).join(' '), 'aria-label': `${p.d}.${p.m + 1}.${p.y}`,
+        onclick: () => { closePopover(); cal.goTo(prefs.days >= 7 ? n - dow(n) : n); } }, String(p.d));
+    }));
+    if (dir) anim(grid, [{ opacity: 0, translate: `${dir * 24}px 0` }, { opacity: 1, translate: '0 0' }], { duration: 320 });
+  };
+  const go = (d) => { m += d; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } draw(d); };
+  draw();
+  popover(btn.getBoundingClientRect(), h('div', { class: 'month' }, h('header', {}, iconBtn('left', 'Предыдущий месяц', () => go(-1), 'mini'), name, iconBtn('right', 'Следующий месяц', () => go(1), 'mini')), grid), { width: 316, label: 'Выбор даты' });
+}
+function viewPicker(btn) {
+  popover(btn.getBoundingClientRect(), h('div', { class: 'form' },
+    h('label', {}, 'Дней на экране'), segmented([1, 3, 4, 5, 7].map((n) => [n, String(n)]), prefs.days, (days) => { setPref({ days }); layout(); if (days === 7) setTimeout(() => { const f = cal.first(); cal.goTo(f - dow(f)); }, 560); }, 'Дней на экране'),
+    h('label', {}, 'Высота часа'), segmented([[42, 'Плотно'], [56, 'Обычно'], [80, 'Крупно']], prefs.hour, (px) => { cal.setHour(px); cal.render(false); }, 'Высота часа')), { width: 290, label: 'Вид' });
+}
+
+/* ── данные ── */
+async function backup() {
+  const name = `zoki-${toStr(todayNum())}.json`, file = new File([store.exportData()], name, { type: 'application/json' });
+  try {
+    if (navigator.maxTouchPoints > 1 && navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+    else {
+      const url = URL.createObjectURL(file);
+      h('a', { href: url, download: name }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+    setPref({ lastBackup: Date.now() });
+    closePopover();
+  } catch (e) { if (e.name !== 'AbortError') toast('Не получилось сохранить копию'); }
+}
+function restore() {
+  const input = h('input', { type: 'file', accept: '.json,application/json' });
+  input.addEventListener('change', async () => {
+    const f = input.files[0];
+    if (!f) return;
+    let data;
+    try { data = store.readBackup(await f.text()); } catch { return toast('Это не резервная копия ZOKI'); }
+    const n = data.items.filter((i) => !i.deletedAt).length;
+    confirmBox('Заменить все задачи?', `Задач в копии: ${n}. Всё, что сейчас в приложении, будет заменено.`, 'Заменить', async () => {
+      try { await store.restore(data); toast('Копия восстановлена'); } catch { toast('Не получилось восстановить копию'); }
+    });
+  });
+  input.click();
+}
+async function settings() {
+  const last = prefs.lastBackup ? new Date(prefs.lastBackup).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) : 'ещё не было';
+  const version = h('small', {}, '');
+  popover(null, h('div', { class: 'form' }, h('h3', {}, 'Настройки'),
+    h('p', { class: 'hint' }, 'Задачи хранятся только на этом устройстве. Если удалить приложение с экрана «Домой», они удалятся вместе с ним, поэтому иногда сохраняй копию.'),
+    h('div', { class: 'row' }, h('span', {}, 'Последняя копия'), h('div', { class: 'val' }, last)),
+    h('div', { class: 'row2' }, h('button', { class: 'btn main', type: 'button', onclick: backup }, 'Сохранить копию'), h('button', { class: 'btn', type: 'button', onclick: restore }, 'Восстановить')),
+    version), { center: true, width: 380, label: 'Настройки' });
+  const keys = 'caches' in window ? await caches.keys() : [];
+  version.textContent = keys.length ? `Версия ${keys.sort().at(-1).replace('zoki-', '')}. Работает без интернета` : 'Тестовый режим: без интернета не откроется';
+}
+
+/* ── нажатия ── */
+function createBlock(num, start, end) {
+  const { id } = store.add({ kind: 'block', date: toStr(num), start, end });
+  const el = cal.findEl(id);
+  if (el) openEditor(id, el, { fresh: true });
+}
+function onClick(e) {
+  if (drag.justDragged()) { e.preventDefault(); e.stopPropagation(); return; }
+  const t = e.target, item = t.closest('[data-id]');
+  if (item) {
+    if (t.closest('.check')) return check(item);
+    return openEditor(item.dataset.id, item);
+  }
+  const all = t.closest('.all');
+  if (all) {
+    const date = toStr(+all.dataset.day);
+    if (all.querySelector('.inline')) return;
+    return panel.inlineAdd(all.querySelector('.list'), (f) => store.add({ kind: 'day', date, order: store.nextOrder(store.dayItems(date)), ...f }));
+  }
+  const col = t.closest('.col');
+  if (col) { const s = Math.min(1380, Math.max(0, Math.floor(cal.minuteAt(e.clientY) / 30) * 30)); createBlock(+col.dataset.day, s, s + 60); }
+}
+function check(el) {
+  store.toggle(el.dataset.id);
+  const c = el.querySelector('.check');
+  anim(c, [{ scale: 0.7 }, { scale: 1 }], { duration: 480, easing: SPRING });
+}
+function jump(i) {
+  if (i.kind === 'pool') {
+    if (!prefs.panel) flip('panel');
+    if (prefs.tab !== 'list') $('.panel .seg button').click();
+    setPref({ folded: prefs.folded.filter((g) => g !== `list:${store.listOf(i).id}`), showDone: prefs.showDone || i.done });
+    panel.render();
+    const el = $(`.panel [data-key="${i.id}"]`);
+    reveal(el, true);
+    setTimeout(() => cal.pulse(el), 450);
+    return;
+  }
+  if (i.done && !prefs.showDone) { setPref({ showDone: true }); panel.render(); cal.render(); }
+  const n = toNum(i.date);
+  if (!cal.isVisible(n)) cal.goTo(prefs.days >= 7 ? n - dow(n) : prefs.days > 2 ? n - 1 : n, false);
+  if (i.kind === 'block') cal.scrollToTime(i.start, false);
+  requestAnimationFrame(() => { const el = cal.findEl(i.id); reveal(el); cal.pulse(el); });
+}
+
+/* ── обновления приложения ── */
+async function serviceWorker() {
+  const local = ['localhost', '127.0.0.1'].includes(location.hostname) && !location.search.includes('sw');
+  if (!('serviceWorker' in navigator) || local) return;
+  const had = !!navigator.serviceWorker.controller;
+  const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+  const offer = (w) => toast('Вышла новая версия', 'Обновить', () => w.postMessage('update'), 0);
+  if (reg.waiting && had) offer(reg.waiting);
+  reg.addEventListener('updatefound', () => { const w = reg.installing; w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w); }); });
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloading) { reloading = true; store.saved().then(() => location.reload()); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+}
+
+async function start() {
+  try { await store.init(); } catch (e) {
+    console.error(e);
+    document.body.append(h('div', { class: 'fatal' }, h('h2', {}, 'Не удалось открыть хранилище'), h('p', {}, 'Закрой приложение полностью и открой снова. Если открыта приватная вкладка Safari, перейди в обычную.')));
+    return;
+  }
+  monthBtn = h('button', { class: 'pill month-btn', type: 'button', 'aria-label': 'Выбрать дату', onclick: (e) => monthPicker(e.currentTarget) });
+  const rail = h('nav', { class: 'rail', 'aria-label': 'Меню' }, h('div', { class: 'rail-in' },
+    h('img', { src: 'icons/icon-192.png', alt: '', class: 'logo' }),
+    h('button', { class: 'ib', id: 't-panel', type: 'button', 'aria-label': 'Панель задач', onclick: () => flip('panel') }, icon('panel')),
+    iconBtn('search', 'Поиск', (e) => openSearch(e.currentTarget.getBoundingClientRect(), jump)),
+    h('span', { class: 'gap' }), iconBtn('gear', 'Настройки', settings)));
+  app = h('div', { id: 'app' }, rail,
+    h('main', {}, h('div', { class: 'topbar' }, iconBtn('rail', 'Показать или скрыть меню', () => flip('rail')), monthBtn, h('span', { class: 'gap' }),
+      h('button', { class: 'pill', type: 'button', onclick: () => cal.goToday() }, 'Сегодня'), iconBtn('days', 'Вид', (e) => viewPicker(e.currentTarget))), cal.mount()),
+    panel.mount({ onclose: () => flip('panel') }));
+  document.body.append(app);
+  let shown = '';
+  cal.view.onMonth = (p) => { const n = cal.monthName(p); if (n !== shown) { shown = n; monthBtn.textContent = n; if (now) anim(monthBtn, [{ opacity: 0.3 }, { opacity: 1 }], { duration: 300 }); } };
+
+  layout(false);
+  cal.goToday(false);
+  panel.render(false);
+  const refresh = () => { cal.render(); panel.render(); };
+  store.onChange(refresh);
+  document.addEventListener('zoki:view', refresh);
+  store.onSaveError(() => toast('Не удалось сохранить. Сделай копию в настройках', '', null, 9000));
+
+  drag.init();
+  drag.onCreate(createBlock);
+  app.addEventListener('click', onClick);
+  app.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-id]')) { e.preventDefault(); openEditor(e.target.dataset.id, e.target); } });
+  let w = innerWidth;
+  addEventListener('resize', () => { if (innerWidth !== w) { w = innerWidth; closePopover(); layout(false); } });
+  // Safari сдвигает страницу под клавиатуру и иногда забывает вернуть.
+  addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement?.matches('input,textarea')) scrollTo(0, 0); }, 60));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) cal.tick(); });
+  navigator.storage?.persist?.();
+  // Задачи есть только на этом устройстве, поэтому раз в неделю напоминаем про копию.
+  const WEEK = 7 * 864e5, since = Math.max(prefs.lastBackup, prefs.lastNag || 0, prefs.firstRun || 0);
+  if (!prefs.firstRun) setPref({ firstRun: Date.now() });
+  else if (Date.now() - since > WEEK) { setPref({ lastNag: Date.now() }); setTimeout(() => toast('Копия задач давно не сохранялась', 'Сохранить', backup, 12000), 1500); }
+  serviceWorker().catch(console.error);
+}
+start();
