@@ -36,6 +36,7 @@ main{flex:1;min-width:0;display:flex;flex-direction:column;padding-top:var(--st)
 .scroller{flex:1;min-height:0;overflow:auto;position:relative;overscroll-behavior:none;scroll-snap-type:x mandatory;scroll-padding-left:50px;scrollbar-width:none;--axis:50px;--col-w:160px}
 .scroller.free{scroll-snap-type:none}
 .scroller.zooming{overflow:hidden;scroll-snap-type:none}
+.zooming .all{overflow:hidden}
 .zooming .block,.zooming .axis-pill{transition:none}
 .scroller::-webkit-scrollbar,.all::-webkit-scrollbar,.groups::-webkit-scrollbar{display:none}
 .canvas{position:relative;width:calc(var(--axis) + var(--count) * var(--col-w));min-width:100%}
@@ -45,6 +46,7 @@ main{flex:1;min-width:0;display:flex;flex-direction:column;padding-top:var(--st)
 .head::after{content:"";position:absolute;inset:auto 0 0;height:1px;background:var(--line2)}
 .corner{position:sticky;left:0;z-index:3;width:var(--axis);height:100%;background:var(--bg);font-size:11px;color:var(--tx3);text-align:center;padding-top:18px}
 .days{position:absolute;inset:0 0 0 var(--axis)}
+.grid .days{z-index:0}
 .dh,.all,.col{position:absolute;width:var(--col-w);left:calc(var(--i) * var(--col-w))}
 .dh{top:0;height:50px;display:flex;align-items:center;justify-content:center;gap:7px;font-size:12px;color:var(--tx2)}
 .dh b{font-size:16px;font-weight:600;color:var(--tx);min-width:30px;height:30px;line-height:30px;text-align:center;border-radius:15px}

@@ -1,4 +1,4 @@
-import { h, icon, iconBtn, popover, closePopover, segmented, toast, confirmBox } from './ui.js';
+import { h, icon, iconBtn, popover, closePopover, toast, confirmBox } from './ui.js';
 import { tween, anim, reveal, SPRING } from './motion.js';
 import * as store from './store.js';
 import * as cal from './calendar.js';
@@ -24,10 +24,9 @@ function paint(s, first) {
   app.style.setProperty('--panel-p', s.pan);
   cal.setColW(s.w, Math.max(s.n, Math.ceil((app.clientWidth - cal.AXIS) / s.w)), first);
 }
-function layout(animate = true) {
+function layout(animate = true, first = cal.first()) {
   const to = goal(), from = now;
   stopTween?.();
-  const first = cal.first();
   const settle = () => { stopTween = null; now = to; paint(to, first); cal.setColW(to.w, to.n, first); cal.snapping(true); };
   $('.rail').inert = !prefs.rail; $('.panel').inert = !prefs.panel;
   $('#t-panel').setAttribute('aria-pressed', String(prefs.panel));
@@ -39,6 +38,17 @@ function layout(animate = true) {
     now = { rail: mix('rail'), pan: mix('pan'), w: mix('w'), n: Math.max(from.n, to.n) };
     paint(now, f0 + (first - f0) * p);
   }, settle);
+}
+// Начинается щипок: незаконченную анимацию раскладки останавливаем, она доиграет после него.
+function pinchStart() {
+  if (!drag.yieldToPinch()) return false;
+  if (stopTween) { stopTween(); stopTween = null; layout(false); }
+  return true;
+}
+function setDays(n, first, w) {
+  if (n !== goal().n) setPref({ days: n });
+  now = { ...now, w };
+  layout(true, first);
 }
 const flip = (key) => { setPref({ [key]: !prefs[key] }); layout(); };
 
@@ -59,10 +69,6 @@ function monthPicker(btn) {
   const go = (d) => { m += d; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } draw(d); };
   draw();
   popover(btn.getBoundingClientRect(), h('div', { class: 'month' }, h('header', {}, iconBtn('left', 'Предыдущий месяц', () => go(-1), 'mini'), name, iconBtn('right', 'Следующий месяц', () => go(1), 'mini')), grid), { width: 316, label: 'Выбор даты' });
-}
-function viewPicker(btn) {
-  popover(btn.getBoundingClientRect(), h('div', { class: 'form' },
-    h('label', {}, 'Дней на экране'), segmented([1, 3, 4, 5, 7].map((n) => [n, String(n)]), prefs.days, (days) => { setPref({ days }); layout(); if (days === 7) setTimeout(() => { const f = cal.first(); cal.goTo(f - dow(f)); }, 560); }, 'Дней на экране')), { width: 290, label: 'Вид' });
 }
 
 /* ── данные ── */
@@ -178,7 +184,7 @@ async function start() {
     h('span', { class: 'gap' }), iconBtn('gear', 'Настройки', settings)));
   app = h('div', { id: 'app' }, rail,
     h('main', {}, h('div', { class: 'topbar' }, iconBtn('rail', 'Показать или скрыть меню', () => flip('rail')), monthBtn, h('span', { class: 'gap' }),
-      h('button', { class: 'pill', type: 'button', onclick: () => cal.goToday() }, 'Сегодня'), iconBtn('days', 'Вид', (e) => viewPicker(e.currentTarget))), cal.mount({ onpinch: drag.yieldToPinch })),
+      h('button', { class: 'pill', type: 'button', onclick: () => cal.goToday() }, 'Сегодня')), cal.mount({ onpinch: pinchStart, ondays: setDays })),
     panel.mount({ onclose: () => flip('panel') }));
   document.body.append(app);
   let shown = '';
