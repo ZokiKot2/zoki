@@ -22,6 +22,7 @@ export function mount({ onrail }) {
   view = parts(toNum(date));
   ui.month = h('b', { class: 'fm' });
   ui.cur = h('div', { class: 'fcur' });
+  ui.subs = iconBtn('c-subs', 'Подписки', () => openSubs(ui.subs), 'ib fsub'); ui.subs.hidden = true; // появится, когда записи загрузятся
   ui.stats = h('div', { class: 'fstats' });
   ui.form = h('div', { class: 'fform' });
   ui.head = h('div', { class: 'fhead' });
@@ -30,7 +31,7 @@ export function mount({ onrail }) {
     h('div', { class: 'fmain' },
       h('div', { class: 'topbar' }, iconBtn('rail', 'Показать или скрыть меню', onrail),
         h('div', { class: 'pillset fnav' }, iconBtn('left', 'Предыдущий месяц', () => go(-1)), ui.month, iconBtn('right', 'Следующий месяц', () => go(1))),
-        h('span', { class: 'gap' }), ui.cur),
+        h('span', { class: 'gap' }), ui.subs, ui.cur),
       ui.stats),
     h('aside', { class: 'fside', 'aria-label': 'Записи' }, ui.form, h('div', { class: 'fscroll' }, ui.head, ui.list)));
   money.onChange(() => { if (!root.hidden) { drawCats(); render(); } });
@@ -212,19 +213,17 @@ function render(animate = true) {
   const subs = money.subRecords(keyOf(view)), dated = list.filter((r) => r.type === 'out'), out = [...dated, ...subs], inc = list.filter((r) => r.type === 'in'), spent = money.sum(out, cur), got = money.sum(inc, cur);
 
   if (!ui.parts) {
-    ui.parts = { spent: h('b'), vs: h('small'), got: h('b'), left: h('b'), bars: h('div', { class: 'fbars' }), cap: h('span', { class: 'fcap' }), chart: h('div', { class: 'fchart' }), sub: h('button', { class: 'fsub', type: 'button', onclick: (e) => openSubs(e.currentTarget) }, h('span', { class: 'ci' }, icon('c-subs', 19)), h('span', { class: 'fn' }, 'Подписки каждый месяц', h('small')), h('b'), icon('right', 18)), byDay: h('div'), rate: h('p', { class: 'frate' }), empty: h('div', { class: 'fempty' }), body: h('div') };
+    ui.parts = { spent: h('b'), vs: h('small'), got: h('b'), left: h('b'), bars: h('div', { class: 'fbars' }), cap: h('span', { class: 'fcap' }), chart: h('div', { class: 'fchart' }), byDay: h('div'), rate: h('p', { class: 'frate' }), empty: h('div', { class: 'fempty' }), body: h('div') };
     const p = ui.parts;
     p.body.append(h('h3', {}, 'Куда ушли деньги'), p.bars, p.byDay);
     p.byDay.append(h('div', { class: 'fh' }, h('h3', {}, 'По дням'), p.cap), p.chart);
-    ui.stats.replaceChildren(h('div', { class: 'ftop' }, h('div', { class: 'big1' }, h('span', {}, 'Потрачено'), p.spent, p.vs), h('div', {}, h('span', {}, 'Пришло'), p.got), h('div', {}, h('span', {}, 'Осталось'), p.left)), p.sub, p.empty, p.body, p.rate);
+    ui.stats.replaceChildren(h('div', { class: 'ftop' }, h('div', { class: 'big1' }, h('span', {}, 'Потрачено'), p.spent, p.vs), h('div', {}, h('span', {}, 'Пришло'), p.got), h('div', {}, h('span', {}, 'Осталось'), p.left)), p.empty, p.body, p.rate);
   }
   const p = ui.parts;
   p.spent.textContent = fmt(spent, cur); p.got.textContent = inc.length ? fmt(got, cur) : '—';
   p.left.textContent = inc.length ? fmt(got - spent, cur) : '—';
   p.vs.textContent = compare(spent, cur, now);
-  p.sub.hidden = keyOf(view) > keyOf(now);
-  p.sub.querySelector('small').textContent = subs.length ? `${subs.length} ${plural(subs.length)}, уже в «Потрачено»` : 'Добавь один раз, дальше посчитаются сами';
-  p.sub.querySelector('b').textContent = subs.length ? fmt(money.sum(subs, cur), cur) : '';
+  ui.subs.hidden = keyOf(view) > keyOf(now);
   p.body.hidden = !out.length; p.empty.hidden = !!dated.length;
   p.empty.replaceChildren(h('b', {}, `Трат в ${MON_IN[view.m]} пока нет`), h('span', {}, 'Справа выбери дату, введи сумму и нажми категорию. Запись появится сразу, и здесь станет видно, куда уходят деньги.'));
   const t = money.rateOn(toStr(todayNum()));
@@ -234,7 +233,6 @@ function render(animate = true) {
   entries(list, subs, cur, animate);
 }
 // Незаконченный месяц сравниваем с теми же днями прошлого, иначе он всегда «меньше».
-const plural = (n) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? 'подписка' : a > 1 && a < 5 && (b < 12 || b > 14) ? 'подписки' : 'подписок'; };
 function compare(spent, cur, now) {
   const before = prev(), live = view.y === now.y && view.m === now.m;
   const was = money.sum(money.month(keyOf(before)).filter((r) => r.type === 'out' && (!live || +r.date.slice(8) <= now.d)), cur) + money.sum(money.subRecords(keyOf(before)), cur);

@@ -201,6 +201,7 @@ main{flex:1;min-width:0;display:flex;flex-direction:column;padding-top:var(--st)
 .fmain{flex:1;min-width:0;display:flex;flex-direction:column;padding-top:var(--st)}
 .fnav{align-items:center}
 .fm{min-width:128px;text-align:center;font-size:15px;font-weight:600}
+.fsub[hidden]{display:none}
 .fcur .seg{width:96px}
 .fstats{flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain;padding:14px 24px calc(var(--sb) + 30px);scrollbar-width:none}
 .fstats h3{font-size:15px;font-weight:650;margin:26px 0 8px}
@@ -214,13 +215,6 @@ main{flex:1;min-width:0;display:flex;flex-direction:column;padding-top:var(--st)
 @media (max-width:1000px){.ftop .big1{flex-basis:100%}.ftop b{margin-top:2px}}
 .ci{flex:none;width:34px;height:34px;display:grid;place-items:center;border-radius:10px;background:var(--s2);color:var(--tx)}
 .ci b{font-size:15px;font-weight:650}
-.fsub{display:flex;align-items:center;gap:12px;width:calc(100% + 16px);margin:20px -8px 0;padding:9px 8px;border-radius:14px;background:var(--s1);text-align:left;transition:background .2s,scale .45s var(--spring)}
-.fsub[hidden]{display:none}
-.fsub:active{background:var(--s2);scale:.985}
-.fsub .fn{font-weight:550}
-.fsub small{display:block;color:var(--tx2);font-size:12.5px;font-weight:400;overflow:hidden;text-overflow:ellipsis}
-.fsub b{font-weight:600;white-space:nowrap}
-.fsub>svg{flex:none;color:var(--tx3)}
 .sh{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .sh b{font-variant-numeric:tabular-nums}
 .srows{position:relative;display:flex;flex-direction:column;gap:8px;flex:0 1 auto;min-height:62px;overflow:hidden auto;overscroll-behavior:contain}
