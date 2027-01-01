@@ -47,7 +47,9 @@ export async function show() {
   drawCats(); render(false); rates();
 }
 export const hide = () => { root.hidden = true; };
-const rates = () => money.loadRates([date, ...money.month(keyOf(view)).filter((r) => !r.rate).map((r) => r.date)]);
+const rates = () => money.loadRates([date, ...[view, prev()].map((v) => `${keyOf(v)}-01`), ...money.month(keyOf(view)).filter((r) => !r.rate).map((r) => r.date)]);
+
+const prev = () => (view.m ? { y: view.y, m: view.m - 1 } : { y: view.y - 1, m: 11 });
 
 /* ── месяц и дата ── */
 function go(d) {
@@ -140,35 +142,102 @@ function editRec(id, el) {
     width: 330, label: 'Запись', onclose() { const a = document.activeElement; if (a === amount || a === note) a.dispatchEvent(new Event('change')); } });
 }
 
+/* ── ежемесячные подписки: список правится прямо на месте ── */
+const genMonth = (k) => { const [y, m] = k.split('-').map(Number); return `${MON_GEN[m - 1]}${y === parts(todayNum()).y ? '' : ` ${y}`}`; };
+function openSubs(anchor) {
+  let pop; // окно растёт вместе со списком и остаётся над клавиатурой
+  const m = keyOf(view), total = h('b'), rows = h('div', { class: 'srows' }), signBtn = (cur, fn) => h('button', { class: 'fsign', type: 'button', 'aria-label': cur === 'USD' ? 'Доллары, сменить на рубли' : 'Рубли, сменить на доллары', onclick: fn }, SIGN[cur]);
+  const plain = (a) => String(a / 100).replace('.', ',');
+  const setPrice = (id, price) => {
+    const s = money.getSub(id);
+    if (money.priceFrom(s, price, m)) toast(`Новая цена — с ${genMonth(m)}`, 'Изменить везде', () => money.priceEverywhere(s, price), 7000);
+  };
+  const draw = () => {
+    const list = money.subsIn(m), cur = shown();
+    total.textContent = `${fmt(money.sum(money.subRecords(m), cur), cur)} в месяц`;
+    reconcile(rows, list, {
+      flip: true,
+      create(s) {
+        // Запись берём заново по номеру строки: после смены цены под строкой уже другой отрезок.
+        const row = h('div', { class: 'srow' }), id = s.id;
+        const name = h('input', { class: 'field', type: 'text', maxlength: '60', 'aria-label': 'Название подписки', onchange: () => { const v = name.value.trim(); if (v) money.renameSub(money.getSub(id), v); else name.value = money.getSub(id).name; } });
+        const amount = h('input', { class: 'field sa', type: 'text', inputmode: 'decimal', 'aria-label': 'Цена', onchange: () => { const v = money.parseAmount(amount.value), now = money.getSub(id); if (v && v !== now.amount) setPrice(id, { amount: v, cur: now.cur }); else amount.value = plain(now.amount); } });
+        for (const i of [name, amount]) i.addEventListener('keydown', (e) => { if (e.key === 'Enter') i.blur(); });
+        row.append(name, h('span', { class: 'ss' }), amount, iconBtn('close', 'Убрать подписку', () => {
+          const x = money.getSub(id), { keep, undo } = money.removeSub(x, m);
+          toast(keep ? `«${x.name}» убрана с ${genMonth(m)}, прошлые месяцы не изменились` : `«${x.name}» убрана`, 'Вернуть', undo);
+        }, 'mini'), h('small'));
+        return row;
+      },
+      update(el, s) {
+        const [name, , amount] = el.children;
+        if (document.activeElement !== name) name.value = s.name;
+        if (document.activeElement !== amount) amount.value = plain(s.amount);
+        el.querySelector('.ss').replaceChildren(signBtn(s.cur, () => setPrice(s.id, { amount: s.amount, cur: s.cur === 'USD' ? 'RUB' : 'USD' })));
+        el.querySelector('small').textContent = `с ${genMonth(s.from)}${s.cur !== cur ? ` · ${fmt(money.sum(money.subRecords(m).filter((r) => r.sub === s.id), cur), cur)}` : ''}`;
+      },
+    });
+    pop?.place();
+  };
+  let cur = prefs.finIn || 'USD';
+  const name = h('input', { class: 'field', type: 'text', maxlength: '60', placeholder: 'Например, Netflix', autocomplete: 'off', 'aria-label': 'Новая подписка' });
+  const amount = h('input', { class: 'field sa', type: 'text', inputmode: 'decimal', placeholder: 'Цена', autocomplete: 'off', 'aria-label': 'Цена новой подписки' });
+  const sign = h('span', { class: 'ss' }), paint = () => sign.replaceChildren(signBtn(cur, () => { cur = cur === 'USD' ? 'RUB' : 'USD'; paint(); }));
+  const save = (closing) => {
+    const title = name.value.trim(), v = money.parseAmount(amount.value);
+    if (!title || !v) { if (closing !== true) (title ? amount : name).focus(); return; }
+    name.value = amount.value = '';
+    const { id, later } = money.addSub({ name: title, amount: v, cur }, m);
+    rows.scrollTop = rows.scrollHeight;
+    if (closing !== true) name.focus();
+    if (later) toast(`«${title}» считается с ${genMonth(m)}`);
+    rates();
+    return id;
+  };
+  for (const i of [name, amount]) i.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+  paint();
+  const off = money.onChange(draw);
+  draw();
+  pop = popover(anchor.getBoundingClientRect(), h('div', { class: 'form subs' }, h('div', { class: 'sh' }, h('h3', {}, 'Подписки'), total), rows,
+    h('div', { class: 'srow new' }, name, sign, amount, iconBtn('plus', 'Добавить подписку', save, 'mini add1')),
+    h('p', { class: 'hint' }, 'Списываются каждый месяц и сами входят в «Потрачено». Отдельно записывать их не нужно, иначе посчитаются дважды.'),
+    h('button', { class: 'btn', type: 'button', onclick: closePopover }, 'Готово')), { width: 460, label: 'Подписки', center: true, onclose() { save(true); off(); } });
+}
+
 /* ── отрисовка ── */
 function render(animate = true) {
   const cur = shown(), list = money.month(keyOf(view)), now = parts(todayNum());
   ui.month.textContent = `${MONTHS[view.m]} ${view.y}`;
   ui.cur.replaceChildren(segmented([['RUB', '₽'], ['USD', '$']], cur, (v) => { setPref({ finCur: v }); if (v !== shown()) toast('Курс ещё не загрузился, нужен интернет'); render(); }, 'Показывать в'));
-  const out = list.filter((r) => r.type === 'out'), inc = list.filter((r) => r.type === 'in'), spent = money.sum(out, cur), got = money.sum(inc, cur);
+  const subs = money.subRecords(keyOf(view)), dated = list.filter((r) => r.type === 'out'), out = [...dated, ...subs], inc = list.filter((r) => r.type === 'in'), spent = money.sum(out, cur), got = money.sum(inc, cur);
 
   if (!ui.parts) {
-    ui.parts = { spent: h('b'), vs: h('small'), got: h('b'), left: h('b'), bars: h('div', { class: 'fbars' }), cap: h('span', { class: 'fcap' }), chart: h('div', { class: 'fchart' }), rate: h('p', { class: 'frate' }), empty: h('div', { class: 'fempty' }), body: h('div') };
+    ui.parts = { spent: h('b'), vs: h('small'), got: h('b'), left: h('b'), bars: h('div', { class: 'fbars' }), cap: h('span', { class: 'fcap' }), chart: h('div', { class: 'fchart' }), sub: h('button', { class: 'fsub', type: 'button', onclick: (e) => openSubs(e.currentTarget) }, h('span', { class: 'ci' }, icon('c-subs', 19)), h('span', { class: 'fn' }, 'Подписки каждый месяц', h('small')), h('b'), icon('right', 18)), byDay: h('div'), rate: h('p', { class: 'frate' }), empty: h('div', { class: 'fempty' }), body: h('div') };
     const p = ui.parts;
-    p.body.append(h('h3', {}, 'Куда ушли деньги'), p.bars, h('div', { class: 'fh' }, h('h3', {}, 'По дням'), p.cap), p.chart);
-    ui.stats.replaceChildren(h('div', { class: 'ftop' }, h('div', { class: 'big1' }, h('span', {}, 'Потрачено'), p.spent, p.vs), h('div', {}, h('span', {}, 'Пришло'), p.got), h('div', {}, h('span', {}, 'Осталось'), p.left)), p.empty, p.body, p.rate);
+    p.body.append(h('h3', {}, 'Куда ушли деньги'), p.bars, p.byDay);
+    p.byDay.append(h('div', { class: 'fh' }, h('h3', {}, 'По дням'), p.cap), p.chart);
+    ui.stats.replaceChildren(h('div', { class: 'ftop' }, h('div', { class: 'big1' }, h('span', {}, 'Потрачено'), p.spent, p.vs), h('div', {}, h('span', {}, 'Пришло'), p.got), h('div', {}, h('span', {}, 'Осталось'), p.left)), p.sub, p.empty, p.body, p.rate);
   }
   const p = ui.parts;
   p.spent.textContent = fmt(spent, cur); p.got.textContent = inc.length ? fmt(got, cur) : '—';
   p.left.textContent = inc.length ? fmt(got - spent, cur) : '—';
   p.vs.textContent = compare(spent, cur, now);
-  p.body.hidden = !out.length; p.empty.hidden = !!out.length;
+  p.sub.hidden = keyOf(view) > keyOf(now);
+  p.sub.querySelector('small').textContent = subs.length ? `${subs.length} ${plural(subs.length)}, уже в «Потрачено»` : 'Добавь один раз, дальше посчитаются сами';
+  p.sub.querySelector('b').textContent = subs.length ? fmt(money.sum(subs, cur), cur) : '';
+  p.body.hidden = !out.length; p.empty.hidden = !!dated.length;
   p.empty.replaceChildren(h('b', {}, `Трат в ${MON_IN[view.m]} пока нет`), h('span', {}, 'Справа выбери дату, введи сумму и нажми категорию. Запись появится сразу, и здесь станет видно, куда уходят деньги.'));
   const t = money.rateOn(toStr(todayNum()));
   p.rate.textContent = t ? `Сейчас 1 $ ≈ ${t.toFixed(2).replace('.', ',')} ₽. Каждая запись считается по курсу своего дня.` : 'Курс не загрузился, поэтому пока всё в долларах. Появится интернет — пересчитаю.';
   if (filter?.cat && !out.some((r) => money.catOf(r).id === filter.cat)) filter = null; // последнюю запись категории удалили
-  if (out.length) { bars(out, spent, cur, animate); days(filter?.cat ? out.filter((r) => money.catOf(r).id === filter.cat) : out, cur, now); }
-  entries(list, cur, animate);
+  if (out.length) { bars(out, spent, cur, animate); const shownDays = filter?.cat ? dated.filter((r) => money.catOf(r).id === filter.cat) : dated; p.byDay.hidden = !shownDays.length; if (shownDays.length) days(shownDays, cur, now); }
+  entries(list, subs, cur, animate);
 }
 // Незаконченный месяц сравниваем с теми же днями прошлого, иначе он всегда «меньше».
+const plural = (n) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? 'подписка' : a > 1 && a < 5 && (b < 12 || b > 14) ? 'подписки' : 'подписок'; };
 function compare(spent, cur, now) {
-  const before = view.m ? { y: view.y, m: view.m - 1 } : { y: view.y - 1, m: 11 }, live = view.y === now.y && view.m === now.m;
-  const was = money.sum(money.month(keyOf(before)).filter((r) => r.type === 'out' && (!live || +r.date.slice(8) <= now.d)), cur);
+  const before = prev(), live = view.y === now.y && view.m === now.m;
+  const was = money.sum(money.month(keyOf(before)).filter((r) => r.type === 'out' && (!live || +r.date.slice(8) <= now.d)), cur) + money.sum(money.subRecords(keyOf(before)), cur);
   if (!was || !spent) return '';
   const pct = Math.round((spent / was - 1) * 100), than = `${live ? 'к этому дню ' : ''}в ${MON_IN[before.m]}`;
   return pct ? `на ${Math.abs(pct)} % ${pct < 0 ? 'меньше' : 'больше'}, чем ${than}` : `столько же, сколько ${than}`;
@@ -203,24 +272,27 @@ function days(out, cur, now) {
     h('i', { style: { height: `${(x / top) * 100}%` } }), h('span', {}, i === 0 || (i + 1) % 5 === 0 ? String(i + 1) : '')))));
   rest();
 }
-function entries(list, cur, animate) {
+function entries(list, subs, cur, animate) {
   const pass = (r) => !filter || (r.type === 'out' && (filter.cat ? money.catOf(r).id === filter.cat : +r.date.slice(8) === filter.day)), some = list.filter(pass);
   const c = filter?.cat && money.cats('out').find((x) => x.id === filter.cat);
   ui.head.replaceChildren(h('b', {}, c ? c.name : filter ? `${filter.day} ${MON_GEN[view.m]}` : 'Записи'), h('small', {}, String(some.length || '')), h('span', { class: 'gap' }), ...[
     c && iconBtn('more', 'Изменить категорию', (e) => editCat(c, e.currentTarget), 'mini'), filter && h('button', { class: 'fall', type: 'button', onclick: () => { filter = null; render(); } }, 'Показать все')].filter(Boolean));
   const groups = new Map();
   for (const r of some) { if (!groups.has(r.date)) groups.set(r.date, { id: r.date, items: [] }); groups.get(r.date).items.push(r); }
+  // В общем списке подписки не мешаются, но в своей категории они видны.
+  const plan = filter?.cat ? subs.filter((r) => money.catOf(r).id === filter.cat) : [];
+  if (plan.length) { groups.set('subs', { id: 'subs', items: plan }); some.push(...plan); ui.head.children[1].textContent = some.length; }
   if (!some.length) ui.list.replaceChildren(h('p', { class: 'fnone' }, 'Пока пусто')); else ui.list.querySelector('.fnone')?.remove();
   reconcile(ui.list, [...groups.values()], {
     animate, flip: true,
     create: () => h('section', {}, h('header', {}, h('span'), h('small')), h('div')),
     update(el, g) {
-      const num = toNum(g.id), spent = money.sum(g.items.filter((r) => r.type === 'out'), cur);
-      el.querySelector('header span').textContent = human(num);
+      const spent = money.sum(g.items.filter((r) => r.type === 'out'), cur);
+      el.querySelector('header span').textContent = g.id === 'subs' ? 'Каждый месяц' : human(toNum(g.id));
       el.querySelector('header small').textContent = spent ? fmt(spent, cur) : '';
       reconcile(el.lastChild, g.items, {
         animate, flip: true,
-        create: (r) => h('button', { class: 'frec', type: 'button', onclick: (e) => editRec(r.id, e.currentTarget) }, h('span', { class: 'ci' }), h('span', { class: 'fn' }), h('span', { class: 'fv' })),
+        create: (r) => h('button', { class: 'frec', type: 'button', onclick: (e) => (r.sub ? openSubs(e.currentTarget) : editRec(r.id, e.currentTarget)) }, h('span', { class: 'ci' }), h('span', { class: 'fn' }), h('span', { class: 'fv' })),
         update(x, r) {
           const k = money.catOf(r);
           x.firstChild.replaceWith(catIcon(k));

@@ -11,16 +11,18 @@ const BASE = [
 ].map(([id, type, name], i) => ({ id, type, name, icon: id, order: i }));
 export const REST = { out: 'other', in: 'inother' }; // сюда переезжают записи удалённой категории
 
-const recs = new Map(), own = new Map(), maps = { money: recs, cats: own };
+const STORES = ['money', 'cats', 'subs'];
+const recs = new Map(), own = new Map(), subs = new Map(), maps = { money: recs, cats: own, subs };
 const listeners = new Set();
-export const onChange = (f) => listeners.add(f);
+export const onChange = (f) => { listeners.add(f); return () => listeners.delete(f); };
 const tell = () => listeners.forEach((f) => f());
 let onError = () => {}, ready = null, queue = Promise.resolve();
 export const onSaveError = (f) => { onError = f; };
 
-export const open = () => ready ??= Promise.all([db.getAll('money'), db.getAll('cats')]).then(([m, c]) => {
+export const open = () => ready ??= Promise.all(STORES.map(db.getAll)).then(([m, c, s]) => {
   for (const r of m) recs.set(r.id, r);
   for (const r of c) own.set(r.id, r);
+  for (const r of s) subs.set(r.id, r);
 }).catch((e) => { ready = null; throw e; });
 
 // Возвращает функцию отмены, как commit в store.js.
@@ -35,7 +37,7 @@ export function commit(changes, quiet = false) {
     maps[store].set(id, record);
     out.push({ store, record });
   }
-  queue = queue.then(() => db.put(['money', 'cats'], out, false)).catch((e) => { console.error(e); onError(e); });
+  queue = queue.then(() => db.put(STORES, out, false)).catch((e) => { console.error(e); onError(e); });
   if (!quiet) tell();
   return () => commit(undo);
 }
@@ -58,6 +60,41 @@ export function addCat(type, name) { const id = uid(); commit([{ store: 'cats', 
 export const renameCat = (c, name) => commit([{ store: 'cats', id: c.id, patch: { type: c.type, name, icon: c.icon, order: c.order } }]);
 export const removeCat = (c) => commit([{ store: 'cats', id: c.id, patch: { type: c.type, name: c.name, icon: c.icon, order: c.order, deletedAt: Date.now() } },
   ...[...recs.values()].filter((r) => r.cat === c.id).map((r) => ({ id: r.id, patch: { cat: REST[c.type] } }))]);
+
+/* ── ежемесячные подписки ──
+   { key, name, amount, cur, from, to } — платится каждый месяц с from по to ('ГГГГ-ММ', to = null — до сих пор).
+   Когда цена меняется с какого-то месяца, старый отрезок закрывается и начинается новый с тем же key: прошлое не меняется. */
+const DAY = 864e5;
+const thisMonth = () => today().slice(0, 7);
+const before = (m) => { const [y, n] = m.split('-').map(Number); return n > 1 ? `${y}-${String(n - 1).padStart(2, '0')}` : `${y - 1}-12`; };
+const live = () => [...subs.values()].filter((s) => !s.deletedAt);
+const isNew = (s) => s.createdAt > Date.now() - DAY; // только что внесли — значит, исправляют опечатку, а не меняют цену
+export const getSub = (id) => subs.get(id);
+export const subsIn = (m) => live().filter((s) => m <= thisMonth() && s.from <= m && (!s.to || s.to >= m)).sort((a, b) => a.order - b.order);
+// Подписки месяца в виде обычных трат, чтобы складывать их вместе с остальными.
+export const subRecords = (m) => subsIn(m).map((s) => ({ id: `sub-${s.id}`, sub: s.id, type: 'out', amount: s.amount, cur: s.cur, date: `${m}-01`, rate: null, cat: 'subs', note: s.name }));
+
+// Первый список заполняют разом — он действует со всех записанных месяцев. Подписка, добавленная позже, — с месяца m.
+export function addSub({ name, amount, cur }, m) {
+  const first = live().every(isNew), start = first ? [...recs.values()].filter((r) => !r.deletedAt).reduce((x, r) => (r.date.slice(0, 7) < x ? r.date.slice(0, 7) : x), m) : m;
+  const id = uid();
+  return { id, later: !first, undo: commit([{ store: 'subs', id, patch: { key: id, name, amount, cur, from: start, to: null, order: Date.now() } }]) };
+}
+const kin = (s) => live().filter((x) => x.key === s.key);
+export const renameSub = (s, name) => commit(kin(s).map((x) => ({ store: 'subs', id: x.id, patch: { name } })));
+export const priceEverywhere = (s, price) => commit(kin(s).map((x) => ({ store: 'subs', id: x.id, patch: price })));
+// Возвращает true, если цена изменилась только с месяца m, а прошлые остались прежними.
+export function priceFrom(s, price, m) {
+  if (s.from >= m || isNew(s)) { commit([{ store: 'subs', id: s.id, patch: price }]); return false; }
+  const { key, name, to, order } = s;
+  commit([{ store: 'subs', id: s.id, patch: { to: before(m) } }, { store: 'subs', id: uid(), patch: { key, name, order, ...price, from: m, to } }]);
+  return true;
+}
+export function removeSub(s, m) {
+  const keep = s.from < m && !isNew(s), t = Date.now();
+  const undo = commit(kin(s).filter((x) => x.id === s.id || x.from > m || !keep).map((x) => ({ store: 'subs', id: x.id, patch: keep && x.id === s.id ? { to: before(m) } : { deletedAt: t } })));
+  return { keep, undo };
+}
 
 /* ── курс доллара ── */
 const KEY = 'zoki.rates';
@@ -117,22 +154,26 @@ export function parseAmount(text) {
 }
 
 /* ── резервная копия ── */
-export async function everything() { await open(); await queue; return { records: [...recs.values()], cats: [...own.values()] }; }
+export async function everything() { await open(); await queue; return { records: [...recs.values()], cats: [...own.values()], subs: [...subs.values()] }; }
 export function check(d) {
   const str = (v, def = '') => (typeof v === 'string' ? v : def), num = (v, def) => (Number.isFinite(v) ? v : def), type = (v) => (v === 'in' ? 'in' : 'out');
   const common = (r) => ({ id: str(r.id) || uid(), type: type(r.type), createdAt: num(r.createdAt, 0), updatedAt: num(r.updatedAt, 0), deletedAt: num(r.deletedAt, null) });
+  const mon = (v) => (/^\d{4}-\d\d$/.test(v) ? v : null);
   return {
+    subs: Array.isArray(d.subs) ? d.subs.filter((s) => s && mon(s.from) && Number.isInteger(s.amount) && s.amount > 0)
+      .map((s) => { const { type: _, ...c } = common(s); return { ...c, key: str(s.key) || c.id, name: str(s.name, 'Подписка'), amount: s.amount, cur: s.cur === 'RUB' ? 'RUB' : 'USD', from: s.from, to: mon(s.to), order: num(s.order, 0) }; }) : null,
     records: (Array.isArray(d.records) ? d.records : []).filter((r) => r && /^\d{4}-\d\d-\d\d$/.test(r.date) && Number.isInteger(r.amount) && r.amount > 0)
       .map((r) => ({ ...common(r), date: r.date, amount: r.amount, cur: r.cur === 'RUB' ? 'RUB' : 'USD', rate: r.rate > 0 ? r.rate : null, cat: str(r.cat), note: str(r.note) })),
     cats: (Array.isArray(d.cats) ? d.cats : []).filter((c) => c && str(c.name)).map((c) => ({ ...common(c), name: c.name, icon: BASE.some((b) => b.icon === c.icon) ? c.icon : null, order: num(c.order, 100) })),
   };
 }
-export async function replaceAll({ records, cats: list }) {
+export async function replaceAll({ records, cats: list, subs: plans }) {
   await open().catch(() => {});
   await queue;
-  await db.put(['money', 'cats'], [...records.map((record) => ({ store: 'money', record })), ...list.map((record) => ({ store: 'cats', record }))], true);
+  await db.put(plans ? STORES : ['money', 'cats'], [...(plans || []).map((record) => ({ store: 'subs', record })), ...records.map((record) => ({ store: 'money', record })), ...list.map((record) => ({ store: 'cats', record }))], true);
   recs.clear(); own.clear();
   records.forEach((r) => recs.set(r.id, r)); list.forEach((c) => own.set(c.id, c));
+  if (plans) { subs.clear(); plans.forEach((s) => subs.set(s.id, s)); } // в копиях постарше подписок не было — нынешние остаются
   ready = Promise.resolve();
   tell();
 }
