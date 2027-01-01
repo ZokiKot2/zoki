@@ -2,13 +2,14 @@
 // у каждой записи есть постоянный id, updatedAt и deletedAt (удалённое помечается, а не стирается).
 let dbp;
 const open = () => dbp ??= new Promise((ok, fail) => {
-  const r = indexedDB.open('zoki', 2);
+  const r = indexedDB.open('zoki', 3);
   r.onupgradeneeded = () => {
     // Обновление только добавляет недостающее, существующие записи не трогает.
     const has = r.result.objectStoreNames;
     if (!has.contains('items')) r.result.createObjectStore('items', { keyPath: 'id' });
     if (!has.contains('lists')) r.result.createObjectStore('lists', { keyPath: 'id' });
     if (!has.contains('notes')) r.result.createObjectStore('notes', { keyPath: 'id' }).createIndex('filled', 'filled');
+    for (const s of ['money', 'cats']) if (!has.contains(s)) r.result.createObjectStore(s, { keyPath: 'id' });
   };
   r.onsuccess = () => {
     // iOS может закрыть базу, пока приложение в фоне, — тогда откроем заново.
@@ -29,19 +30,20 @@ export async function loadAll() {
   return { items, lists };
 }
 
-const ask = async (make, retry = true) => {
+const ask = async (make, store = 'notes', retry = true) => {
   try {
     const db = await open();
-    return await new Promise((ok, fail) => { const q = make(db.transaction('notes').objectStore('notes')); q.onsuccess = () => ok(q.result); q.onerror = () => fail(q.error); });
-  } catch (e) { if (!retry) throw e; dbp = null; return ask(make, false); }
+    return await new Promise((ok, fail) => { const q = make(db.transaction(store).objectStore(store)); q.onsuccess = () => ok(q.result); q.onerror = () => fail(q.error); });
+  } catch (e) { if (!retry) throw e; dbp = null; return ask(make, store, false); }
 };
 export const readNote = (id) => ask((s) => s.get(id));
+export const getAll = (store) => ask((s) => s.getAll(), store);
 export const allNotes = () => ask((s) => s.getAll());
 export const filledNotes = () => ask((s) => s.index('filled').getAllKeys());
 export const writeNotes = (list, wipe = false) => put(['notes'], list.map((record) => ({ store: 'notes', record })), wipe);
 export const write = (changes, { wipe = false } = {}) => put(['items', 'lists'], changes, wipe);
 
-async function put(stores, changes, wipe, retry = true) {
+export async function put(stores, changes, wipe, retry = true) {
   try {
     const db = await open();
     await new Promise((ok, fail) => {

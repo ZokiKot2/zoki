@@ -1,7 +1,7 @@
 // Хранит само приложение на устройстве, чтобы оно открывалось без интернета.
 // VERSION и FILES заполняет tools/release.py — руками не править.
-const VERSION = '2026.12.29-1fdb7f';
-const FILES = ["./", "css/app.css", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png", "js/app.js", "js/calendar.js", "js/config.js", "js/dates.js", "js/db.js", "js/drag.js", "js/editor.js", "js/ink.js", "js/items.js", "js/journal.js", "js/motion.js", "js/notes.js", "js/panel.js", "js/push.js", "js/settings.js", "js/store.js", "js/ui.js", "manifest.webmanifest"];
+const VERSION = '2027.01.01-41eb5f';
+const FILES = ["./", "css/app.css", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png", "js/app.js", "js/calendar.js", "js/config.js", "js/dates.js", "js/db.js", "js/drag.js", "js/editor.js", "js/finance.js", "js/ink.js", "js/items.js", "js/journal.js", "js/money.js", "js/motion.js", "js/notes.js", "js/panel.js", "js/push.js", "js/settings.js", "js/store.js", "js/ui.js", "manifest.webmanifest"];
 const CACHE = `zoki-${VERSION}`;
 
 self.addEventListener('install', (e) => e.waitUntil(
