@@ -2,14 +2,14 @@
 // у каждой записи есть постоянный id, updatedAt и deletedAt (удалённое помечается, а не стирается).
 let dbp;
 const open = () => dbp ??= new Promise((ok, fail) => {
-  const r = indexedDB.open('zoki', 4);
+  const r = indexedDB.open('zoki', 5);
   r.onupgradeneeded = () => {
     // Обновление только добавляет недостающее, существующие записи не трогает.
     const has = r.result.objectStoreNames;
     if (!has.contains('items')) r.result.createObjectStore('items', { keyPath: 'id' });
     if (!has.contains('lists')) r.result.createObjectStore('lists', { keyPath: 'id' });
     if (!has.contains('notes')) r.result.createObjectStore('notes', { keyPath: 'id' }).createIndex('filled', 'filled');
-    for (const s of ['money', 'cats', 'subs']) if (!has.contains(s)) r.result.createObjectStore(s, { keyPath: 'id' });
+    for (const s of ['money', 'cats', 'subs', 'revs', 'frames', 'thumbs', 'pics']) if (!has.contains(s)) r.result.createObjectStore(s, { keyPath: 'id' });
   };
   r.onsuccess = () => {
     // iOS может закрыть базу, пока приложение в фоне, — тогда откроем заново.
@@ -38,6 +38,19 @@ const ask = async (make, store = 'notes', retry = true) => {
 };
 export const readNote = (id) => ask((s) => s.get(id));
 export const getAll = (store) => ask((s) => s.getAll(), store);
+export const getOne = (store, id) => ask((s) => s.get(id), store);
+// У кадров id вида «ролик:номер», поэтому всё по одному ролику берётся и стирается диапазоном.
+const all = (rev) => IDBKeyRange.bound(`${rev}:`, `${rev}:\uffff`);
+export const getRange = (store, rev) => ask((s) => s.getAll(all(rev)), store);
+export async function eraseRev(rev) {
+  const db = await open();
+  await new Promise((ok, fail) => {
+    const tx = db.transaction(['revs', 'frames', 'thumbs', 'pics'], 'readwrite');
+    tx.objectStore('revs').delete(rev);
+    for (const s of ['frames', 'thumbs', 'pics']) tx.objectStore(s).delete(all(rev));
+    tx.oncomplete = ok; tx.onerror = tx.onabort = () => fail(tx.error);
+  });
+}
 export const allNotes = () => ask((s) => s.getAll());
 export const filledNotes = () => ask((s) => s.index('filled').getAllKeys());
 export const writeNotes = (list, wipe = false) => put(['notes'], list.map((record) => ({ store: 'notes', record })), wipe);
