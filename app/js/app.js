@@ -1,4 +1,4 @@
-import { h, icon, iconBtn, popover, closePopover, toast, confirmBox } from './ui.js';
+import { h, icon, iconBtn, popover, closePopover, toast, confirmBox, shareFile } from './ui.js';
 import { tween, anim, reveal, SPRING } from './motion.js';
 import * as store from './store.js';
 import * as cal from './calendar.js';
@@ -9,6 +9,7 @@ import * as push from './push.js';
 import * as notes from './notes.js';
 import * as money from './money.js';
 import * as finance from './finance.js';
+import * as review from './review.js';
 import { openJournal } from './journal.js';
 import { prefs, setPref } from './settings.js';
 import { DOW, dow, parts, fromParts, todayNum, toStr, toNum } from './dates.js';
@@ -33,7 +34,7 @@ function layout(animate = true, first = cal.first()) {
   const to = goal(), from = now;
   stopTween?.();
   const settle = () => { stopTween = null; now = to; paint(to, first); cal.setColW(to.w, to.n, first); cal.snapping(true); };
-  $('.rail').inert = !prefs.rail; $('.panel').inert = !prefs.panel || section === 'money';
+  $('.rail').inert = !prefs.rail; $('.panel').inert = !prefs.panel || section !== 'plan';
   $('#t-panel').setAttribute('aria-pressed', String(prefs.panel));
   if (!animate || !from) return settle();
   cal.snapping(false);
@@ -55,18 +56,20 @@ function setDays(n, first, w) {
   now = { ...now, w };
   layout(true, first);
 }
-/* ── разделы: планер и финансы. Финансы ложатся поверх, планер под ними остаётся как был ── */
+/* ── разделы. «Финансы» и «Правки» ложатся поверх, планер под ними остаётся как был ── */
+const OVER = { money: finance, review };
 let section = 'plan';
 function go(to) {
-  if (to === section) { if (to === 'plan') cal.goToday(); return; }
+  if (to === section) { if (to === 'plan') cal.goToday(); else OVER[to].home?.(); return; }
+  OVER[section]?.hide();
   section = to;
   closePopover();
   document.activeElement?.blur?.();
-  const fin = to === 'money';
-  app.classList.toggle('at-money', fin);
-  $('main').inert = fin; $('.panel').inert = fin || !prefs.panel;
-  $('#s-plan').setAttribute('aria-pressed', String(!fin)); $('#s-money').setAttribute('aria-pressed', String(fin));
-  if (fin) finance.show(); else finance.hide();
+  const over = to !== 'plan';
+  app.classList.toggle('at-over', over);
+  $('main').inert = over; $('.panel').inert = over || !prefs.panel;
+  for (const s of ['plan', 'money', 'review']) $(`#s-${s}`).setAttribute('aria-pressed', String(s === to));
+  OVER[to]?.show();
 }
 const flip = (key) => { setPref({ [key]: !prefs[key] }); layout(); };
 
@@ -93,15 +96,10 @@ function monthPicker(btn) {
 async function backup(ready) {
   const name = `zoki-${toStr(todayNum())}.json`, file = new File([await ready], name, { type: 'application/json' });
   try {
-    if (navigator.maxTouchPoints > 1 && navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
-    else {
-      const url = URL.createObjectURL(file);
-      h('a', { href: url, download: name }).click();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    }
+    if (!await shareFile(file)) return;
     setPref({ lastBackup: Date.now() });
     closePopover();
-  } catch (e) { if (e.name !== 'AbortError') toast('Не получилось сохранить копию'); }
+  } catch { toast('Не получилось сохранить копию'); }
 }
 function restore() {
   const input = h('input', { type: 'file', accept: '.json,application/json' });
@@ -145,7 +143,7 @@ async function settings() {
   const last = prefs.lastBackup ? new Date(prefs.lastBackup).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) : 'ещё не было';
   const version = h('small', {}, '');
   popover(null, h('div', { class: 'form' }, h('h3', {}, 'Настройки'), pushRow(),
-    h('p', { class: 'hint' }, 'Задачи, мысли и финансы хранятся только на этом устройстве. Если удалить приложение с экрана «Домой», они удалятся вместе с ним, поэтому иногда сохраняй копию.'),
+    h('p', { class: 'hint' }, 'Задачи, мысли и финансы хранятся только на этом устройстве. Если удалить приложение с экрана «Домой», они удалятся вместе с ним, поэтому иногда сохраняй копию. Кадры и правки к роликам в копию не входят.'),
     h('div', { class: 'row' }, h('span', {}, 'Последняя копия'), h('div', { class: 'val' }, last)),
     h('div', { class: 'row2' }, h('button', { class: 'btn main', type: 'button', onclick: () => backup(ready).catch(() => toast('Не получилось подготовить копию')) }, 'Сохранить копию'), h('button', { class: 'btn', type: 'button', onclick: restore }, 'Восстановить')),
     version), { center: true, width: 380, label: 'Настройки' });
@@ -211,7 +209,7 @@ async function serviceWorker() {
   if (reg.waiting && had) offer(reg.waiting);
   reg.addEventListener('updatefound', () => { const w = reg.installing; w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w); }); });
   let reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloading) { reloading = true; Promise.all([store.saved(), notes.saved(), money.saved()]).then(() => location.reload()); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloading) { reloading = true; Promise.all([store.saved(), notes.saved(), money.saved(), review.saved()]).then(() => location.reload()); } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
 }
 
@@ -226,6 +224,7 @@ async function start() {
     h('img', { src: 'icons/icon-192.png', alt: '', class: 'logo' }),
     h('button', { class: 'ib sec', id: 's-plan', type: 'button', 'aria-label': 'Планер', 'aria-pressed': 'true', onclick: () => go('plan') }, icon('planner')),
     h('button', { class: 'ib sec', id: 's-money', type: 'button', 'aria-label': 'Финансы', 'aria-pressed': 'false', onclick: () => go('money') }, icon('wallet')),
+    h('button', { class: 'ib sec', id: 's-review', type: 'button', 'aria-label': 'Правки', 'aria-pressed': 'false', onclick: () => go('review') }, icon('marks')),
     h('i', { class: 'rule' }),
     h('button', { class: 'ib', id: 't-panel', type: 'button', 'aria-label': 'Панель задач', onclick: () => flip('panel') }, icon('panel')),
     iconBtn('search', 'Поиск', (e) => openSearch(e.currentTarget.getBoundingClientRect(), jump)),
@@ -233,7 +232,7 @@ async function start() {
   app = h('div', { id: 'app' }, rail,
     h('main', {}, h('div', { class: 'topbar' }, iconBtn('rail', 'Показать или скрыть меню', () => flip('rail')), monthBtn, h('span', { class: 'gap' }),
       h('button', { class: 'pill', type: 'button', onclick: () => cal.goToday() }, 'Сегодня')), cal.mount({ onpinch: pinchStart, ondays: setDays })),
-    panel.mount({ onclose: () => flip('panel') }), finance.mount({ onrail: () => flip('rail') }));
+    panel.mount({ onclose: () => flip('panel') }), finance.mount({ onrail: () => flip('rail') }), review.mount({ onrail: () => flip('rail') }));
   document.body.append(app);
   let shown = '';
   cal.view.onMonth = (p) => { const n = cal.monthName(p); if (n !== shown) { shown = n; monthBtn.textContent = n; if (now) anim(monthBtn, [{ opacity: 0.3 }, { opacity: 1 }], { duration: 300 }); } };

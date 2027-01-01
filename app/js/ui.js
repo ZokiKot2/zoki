@@ -43,6 +43,9 @@ const PATHS = {
   'c-pay': '<rect x="3.500" y="7.500" width="17" height="12" rx="2.500"/><path d="M9 7.500V6a1.500 1.500 0 0 1 1.500-1.500h3A1.500 1.500 0 0 1 15 6v1.500M3.500 12.500h17"/>',
   'c-gift': '<path d="M12 4v11M7.500 11l4.500 4.500 4.500-4.500M5 20h14"/>',
   'c-inother': '<path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="2.600"/>',
+  check: '<path d="m5 12.500 4.500 4.500L19 7.500"/>',
+  pencil: '<path d="m5 19 1-4L16.500 4.500l3 3L9 18z"/>',
+  marks: '<rect x="3" y="5" width="18" height="14" rx="3.500"/><path d="m8.500 15.500.6-2.700 5.800-5.800 2.100 2.100-5.800 5.800z"/>',
   trash: '<path d="M5 7h14M10 7V4.5h4V7M7 7l.8 12h8.4L17 7"/>',
   copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.500 5.500a2 2 0 0 0-2-1h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 1 2"/>',
   today: '<rect x="3.500" y="5" width="17" height="15" rx="3.500"/><path d="M8 3v4M16 3v4M12 10.500v6M9 13.500h6"/>',
@@ -135,6 +138,17 @@ export function confirmBox(title, text, action, onyes) {
     h('div', { class: 'row2' },
       h('button', { class: 'btn', type: 'button', onclick: closePopover }, 'Отмена'),
       h('button', { class: 'btn danger', type: 'button', onclick: () => { closePopover(); onyes(); } }, action))), { center: true, label: title });
+}
+
+// Отдаёт файл через «Поделиться», а на компьютере просто скачивает. false — человек передумал.
+export async function shareFile(file) {
+  try {
+    if (navigator.maxTouchPoints > 1 && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return true; }
+  } catch (e) { if (e.name === 'AbortError') return false; throw e; }
+  const url = URL.createObjectURL(file);
+  h('a', { href: url, download: file.name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return true;
 }
 
 let toastEl, toastTimer;
