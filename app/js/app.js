@@ -11,6 +11,8 @@ import * as money from './money.js';
 import * as finance from './finance.js';
 import * as review from './review.js';
 import { openJournal } from './journal.js';
+import { openGoal, toggleDay } from './goal.js';
+import * as days from './days.js';
 import { prefs, setPref } from './settings.js';
 import { DOW, dow, parts, fromParts, todayNum, toStr, toNum } from './dates.js';
 
@@ -161,6 +163,9 @@ function onClick(e) {
   if (drag.justDragged()) { e.preventDefault(); e.stopPropagation(); return; }
   const t = e.target, nb = t.closest('.nb');
   if (nb) return openJournal(+nb.parentNode.dataset.num, nb);
+  const date = t.closest('.dh b'), goal = t.closest('.dgoal');
+  if (date) return openGoal(+date.parentNode.dataset.num, date);
+  if (goal) { const n = +goal.parentNode.dataset.day; return t.closest('.dcheck') ? toggleDay(n) : openGoal(n, goal); }
   const item = t.closest('[data-id]');
   if (item) {
     if (t.closest('.check')) return check(item);
@@ -209,7 +214,7 @@ async function serviceWorker() {
   if (reg.waiting && had) offer(reg.waiting);
   reg.addEventListener('updatefound', () => { const w = reg.installing; w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w); }); });
   let reloading = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloading) { reloading = true; Promise.all([store.saved(), notes.saved(), money.saved(), review.saved()]).then(() => location.reload()); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloading) { reloading = true; Promise.all([store.saved(), notes.saved(), money.saved(), review.saved(), days.saved()]).then(() => location.reload()); } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
 }
 
@@ -244,6 +249,8 @@ async function start() {
   store.onChange(refresh);
   store.onChange(push.later);
   notes.onChange(cal.markNotes);
+  days.onChange(cal.markDays);
+  days.onSaveError(() => toast('Не удалось сохранить отметку дня', '', null, 9000));
   notes.onSaveError(() => toast('Не удалось сохранить заметку. Скопируй текст и открой приложение заново', '', null, 9000));
   document.addEventListener('zoki:view', refresh);
   store.onSaveError(() => toast('Не удалось сохранить. Сделай копию в настройках', '', null, 9000));

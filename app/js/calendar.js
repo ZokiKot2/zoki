@@ -3,6 +3,7 @@ import { reconcile, anim, tween, SPRING } from './motion.js';
 import { DOW, MONTHS, dow, parts, toStr, todayNum, nowMin, weekNo, hm } from './dates.js';
 import { dayItems, blocks } from './store.js';
 import * as notes from './notes.js';
+import * as days from './days.js';
 import { createItem, updateItem } from './items.js';
 import { prefs, setPref } from './settings.js';
 
@@ -208,21 +209,34 @@ function sync() {
 function makeCol(num) {
   const st = { '--i': num - base }, wd = dow(num);
   const list = h('div', { class: 'list' });
-  const all = h('div', { class: 'all', style: st, data: { day: num } }, list, h('button', { class: 'add', type: 'button', 'aria-label': `Добавить задачу, ${DOW[wd]} ${parts(num).d}` }, icon('plus', 14)));
-  const top = h('div', { class: 'dh', style: st, data: { num } }, h('span', {}, DOW[wd]), h('b', {}, String(parts(num).d)), h('button', { class: 'nb', type: 'button' }, icon('note', 19)));
+  const goal = h('div', { class: 'dgoal' }, h('button', { class: 'dcheck', type: 'button' }, icon('check', 12)), h('button', { class: 'dtext', type: 'button' }, h('span')));
+  const all = h('div', { class: 'all', style: st, data: { day: num } }, goal, list, h('button', { class: 'add', type: 'button', 'aria-label': `Добавить задачу, ${DOW[wd]} ${parts(num).d}` }, icon('plus', 14)));
+  const top = h('div', { class: 'dh', style: st, data: { num } }, h('span', {}, DOW[wd]), h('b', { role: 'button' }, String(parts(num).d)), h('button', { class: 'nb', type: 'button' }, icon('note', 19)));
   const col = h('div', { class: 'col', style: st, data: { day: num } });
   for (const el of [all, top, col]) { el.classList.toggle('weekend', wd > 4); el.classList.toggle('today', num === today); el.classList.toggle('past', num < today); }
   if (num === today) col.append(h('i', { class: 'now' }));
   daysHead.append(top, all); daysBody.append(col);
   requestAnimationFrame(placeNow);
-  markNote(num, top);
-  return { list, all, col, top, remove() { top.remove(); all.remove(); col.remove(); } };
+  markNote(num, top); markDay(num, { top, goal });
+  return { list, all, col, top, goal, remove() { top.remove(); all.remove(); col.remove(); } };
 }
 function markNote(num, top) {
   const b = top.querySelector('.nb'), full = notes.has(toStr(num));
   b.classList.toggle('full', full);
   b.setAttribute('aria-label', `Мысли, ${DOW[dow(num)]} ${parts(num).d}${full ? ', есть запись' : ''}`);
 }
+// Строка «главное» видна, если она заполнена, день отмечен или это сегодня. Неотмеченный прошедший день выглядит как обычный.
+function markDay(num, { top, goal }) {
+  const d = days.of(toStr(num)), [check, text] = goal.children, name = `${DOW[dow(num)]} ${parts(num).d}`;
+  top.classList.toggle('won', d.done); goal.classList.toggle('won', d.done);
+  top.querySelector('b').setAttribute('aria-label', `Главное на день, ${name}${d.done ? ', день удался' : ''}`);
+  goal.hidden = !d.goal && !d.done && num !== today;
+  check.hidden = !d.goal && !d.done;
+  check.setAttribute('aria-label', d.done ? 'Снять отметку дня' : 'День удался'); check.setAttribute('aria-pressed', String(d.done));
+  text.firstChild.textContent = d.goal || (d.done ? 'День удался' : 'Что сегодня главное?');
+  text.classList.toggle('blank', !d.goal && !d.done);
+}
+export const markDays = () => { for (const [n, c] of cols) markDay(n, c); };
 export const markNotes = () => { for (const [n, c] of cols) markNote(n, c.top); };
 export const column = (num) => cols.get(num);
 

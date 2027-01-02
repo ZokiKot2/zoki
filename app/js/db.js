@@ -2,14 +2,14 @@
 // у каждой записи есть постоянный id, updatedAt и deletedAt (удалённое помечается, а не стирается).
 let dbp;
 const open = () => dbp ??= new Promise((ok, fail) => {
-  const r = indexedDB.open('zoki', 5);
+  const r = indexedDB.open('zoki', 6);
   r.onupgradeneeded = () => {
     // Обновление только добавляет недостающее, существующие записи не трогает.
     const has = r.result.objectStoreNames;
     if (!has.contains('items')) r.result.createObjectStore('items', { keyPath: 'id' });
     if (!has.contains('lists')) r.result.createObjectStore('lists', { keyPath: 'id' });
     if (!has.contains('notes')) r.result.createObjectStore('notes', { keyPath: 'id' }).createIndex('filled', 'filled');
-    for (const s of ['money', 'cats', 'subs', 'revs', 'frames', 'thumbs', 'pics']) if (!has.contains(s)) r.result.createObjectStore(s, { keyPath: 'id' });
+    for (const s of ['money', 'cats', 'subs', 'revs', 'frames', 'thumbs', 'pics', 'days']) if (!has.contains(s)) r.result.createObjectStore(s, { keyPath: 'id' });
   };
   r.onsuccess = () => {
     // iOS может закрыть базу, пока приложение в фоне, — тогда откроем заново.

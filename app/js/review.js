@@ -74,7 +74,7 @@ function list() {
 }
 function menu(r, btn) {
   const name = h('input', { class: 'field', type: 'text', maxlength: '80', value: r.name, 'aria-label': 'Название ролика' });
-  name.addEventListener('keydown', (e) => { if (e.key === 'Enter') closePopover(); });
+  name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); closePopover(); } });
   popover(btn.getBoundingClientRect(), h('div', { class: 'form' }, name,
     h('button', { class: 'act red', type: 'button', onclick: () => {
       closePopover();
